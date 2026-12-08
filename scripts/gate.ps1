@@ -52,14 +52,13 @@ Write-Section 'Governance documents present and non-trivial (> 50 bytes)'
 $governance = @(
     'AGENTS.md',
     'MASTER_TASK_BOARD.md',
-    'README.md',
     'docs/ENV_BASELINE.md',
+    'docs/PRD.md',
     'docs/ARCHITECTURE.md',
-    'docs/INVARIANTS.md',
-    'docs/GATES.md',
-    'docs/UI_DESIGN.md',
     'docs/CONTRACTS.md',
-    'docs/ADR.md'
+    'docs/INVARIANTS.md',
+    'docs/ADR.md',
+    'docs/GATES.md'
 )
 
 foreach ($rel in $governance) {

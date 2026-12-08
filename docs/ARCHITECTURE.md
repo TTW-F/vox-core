@@ -1,71 +1,150 @@
-# ARCHITECTURE.md — 不可变架构定案
+# ARCHITECTURE.md — vox-core 系统架构设计蓝图
 
-> 本文件是架构定案，不是讨论稿。任何偏离都必须由首席架构师书面变更；
-> Agent 不得在实现中"就地优化"或引入第二套架构。
+- **文档状态**：FROZEN（首席架构师定稿，取代 P0-00 草案）
+- **基准验证平台**：Windows 11 x64 | Intel Core Ultra 7 265K (8P + 12E) | RTX 5060 Ti (16GB) | Voicemeeter VAIO
 
-## 1. 音频主链路：4 线程无锁模型
+---
 
+## 1. 进程边界与双进程隔离架构
+
+系统拆分为两个物理隔离的操作系统进程，严禁合并为单进程：
+
+```text
++---------------------------------------------------------------+
+|  Process B: vox-ui.exe (Tauri v2 + React, 按需拉起/退托盘销毁)  |
+|  - 禁用 WebView2 GPU 硬件加速                                   |
+|  - 仅负责配置下发、音色管理、30Hz 电平表展示                     |
+|  - 进程崩溃或销毁对语音通话 0 影响                               |
++-----------------------------+---------------------------------+
+                              | Windows Named Pipe (\\.\pipe\vox-core-engine-v1)
+                              | 长度前缀 UTF-8 JSON；UI 断开后立即停止遥测推送
++-----------------------------v---------------------------------+
+|  Process A: vc-engine.exe (纯 Rust 无界面后台守护进程)          |
+|  - 独占 WASAPI 音频流、DSP 管线、ONNX Runtime 与全局热键        |
+|  - 托盘常驻内存 <= 300 MB，独显占用恒定 0% / 0 MB               |
++---------------------------------------------------------------+
 ```
-Capture ──SPSC──> Pre-DSP / VAD ──SPSC──> AI Inference ──SPSC──> Playback
- (线程1)             (线程2)                (线程3)              (线程4)
+
+---
+
+## 2. 核心 4 线程无锁实时管线
+
+引擎内部严格划分为 4 条单向数据流线程，**线程间唯一通信媒介为预分配无锁单生产者单消费者环形缓冲区（`rtrb::RingBuffer<f32>`）与原子状态变量**，彻底禁止跨线程 `Mutex` / `RwLock` 竞争：
+
+```text
+[物理麦克风]
+   │  WASAPI Shared + Event-Driven (IAudioClient3 最小周期, <= 10ms)
+   ▼
+┌────────────────────────────────────────────────────────────────┐
+│ Thread 1: Capture Thread (MMCSS "Pro Audio")                   │
+│ - 读取设备 float32 PCM，多声道下混单声道                         │
+│ - 若设备非 48kHz：使用预分配 rubato 重采样至 48kHz               │
+│ - 写入 RB_CAP_TO_DSP (容量: 4800 samples = 100ms @ 48kHz)      │
+│ - 队列满：丢弃并原子递增 capture_overruns，绝不阻塞              │
+└───────────────────────────────┬────────────────────────────────┘
+                                │ rtrb (48kHz Mono f32)
+                                ▼
+┌────────────────────────────────────────────────────────────────┐
+│ Thread 2: Pre-DSP & VAD Thread (MMCSS "Pro Audio")             │
+│ - 固定拼装 480 samples (10ms @ 48kHz) 帧                        │
+│ - 执行：输入增益 -> RNNoise 降噪 (读取 VAD 概率)                 │
+│ - 状态机：Silence / Speech / Hangover (200ms)                   │
+│   * Silence: 写入 4 帧 (40ms) 循环 Pre-Roll 历史缓冲；           │
+│              向 AI 通道发送静音标记，AI 线程进入休眠阻塞等待      │
+│   * Silence -> Speech 瞬间：立即将 40ms Pre-Roll 历史帧打包      │
+│     作为首包送入 AI 队列（消除开口吞字，且不增加稳态延迟）         │
+│   * Speech/Hangover: 48kHz -> 16kHz 预分配降采样，满 640点(40ms) │
+│     写入 RB_DSP_TO_INFER (容量: 3200 samples = 200ms @ 16kHz)   │
+│ - 若处于纯 DSP/Bypass 模式：跳过 Thread 3，直通 RB_INFER_TO_OUT │
+└───────────────────────────────┬────────────────────────────────┘
+                                │ rtrb (16kHz Mono f32, 640点/块)
+                                ▼
+┌────────────────────────────────────────────────────────────────┐
+│ Thread 3: AI Inference Thread (钉死至 E-Core, 最多 2 核)        │
+│ - 仅在收到活跃音频帧时唤醒，静音期 CPU 占用 0%                   │
+│ - 纯 CPU Execution Provider (严禁初始化 CUDA/DirectML dGPU)      │
+│ - 执行 MeanVC 2 / LLVC 流式推理，复用内部隐状态 Tensor 缓冲区    │
+│ - 切换音色仅替换内存中的 Speaker Embedding (目标 < 50ms)         │
+│ - SOLA 重叠平滑拼接 (160 点窗口, 64 点最大相关性搜索) 消除接缝爆音 │
+│ - 16kHz -> 48kHz 预分配升采样，写入 RB_INFER_TO_OUT             │
+└───────────────────────────────┬────────────────────────────────┘
+                                │ rtrb (48kHz Mono f32)
+                                ▼
+┌────────────────────────────────────────────────────────────────┐
+│ Thread 4: Post-DSP & Render Thread (MMCSS "Pro Audio")         │
+│ - 执行后置轻特效：对讲机带通+软削波 -> 输出增益 -> Soft Limiter  │
+│ - 单声道扩展至目标虚拟声卡声道数，非 48kHz 时预分配重采样        │
+│ - 写入 WASAPI Shared Render (目标虚拟麦克风端点)                 │
+│ - 队列空：输出静音并原子递增 render_underruns，绝不阻塞          │
+│ - 可选旁路：异步拷贝一份至耳返监听环形队列（独立 Render 线程）    │
+└────────────────────────────────────────────────────────────────┘
 ```
 
-- **线程 1 Capture**：独占采集端点，按固定块长把原始帧写入下游队列。
-- **线程 2 Pre-DSP / VAD**：RNNoise 降噪 + Silero VAD v5 判定，维护 40ms Pre-Roll，静音满 200ms 后整链休眠。
-- **线程 3 AI Inference**：MeanVC 2 量化流式推理；不可用时回落 LLVC。
-- **线程 4 Playback**：从队列取帧写播放端点（虚拟声卡），负责淡入淡出与欠载保护。
+### 2.1 为什么 40ms Pre-Roll 不增加稳态延迟？
 
-### 铁律
+- `Silence` 期间，AI 队列为空，Render 端持续输出静音。
+- 当玩家开口说出第一个辅音，VAD 在帧 `t` 触发 `Speech`，立即把循环历史缓冲中保存的 `[t-3, t-2, t-1, t]` 共 40ms 打包送入空队列。
+- 因为 AI 引擎实时率 `RTF <= 0.60`（处理 40ms 音频耗时 <= 24ms），首包会在下一批 40ms 真实语音到来之前完成推理并排空，随后进入正常稳态节拍。因此既完整保留开口首字，又不引入额外的常驻 40ms 延迟。
 
-1. 线程间**只允许无锁 SPSC 队列**（单生产者单消费者、预分配、原子 head/tail + Acquire/Release）。
-2. **彻底禁止 `Mutex` / `RwLock` / 任何阻塞同步原语**出现在实时链路与其模块内。
-3. 所有缓冲在启动期一次性预分配；运行期零分配、零释放、零锁、零打印。
-4. 队列满/空必须走"丢帧或补静音"的确定性分支，不得阻塞、不得扩容。
-5. 线程优先级在初始化时固定，运行期不得动态调整。
+---
 
-## 2. 双进程隔离
+## 3. 端到端延迟预算分解表（硬性红线 <= 140 ms）
 
-- **`vc-engine.exe`**：无界面后台守护进程，唯一持有音频设备、推理会话与 DSP 状态。
-- **Tauri v2 前端**：纯控制面，不直接接触音频线程与推理内存。
-- **通信**：Windows Named Pipe（`\\.\pipe\vox-core-control`），消息结构由 `crates/vc-protocol` 单一维护；UI 崩溃不得影响引擎。
-- **窗口最小化退托盘**：直接**销毁 WebView 渲染进程**（不是隐藏窗口），只保留托盘图标与引擎进程。
+任何环节超支，架构师有权否决合入：
 
-## 3. 算法选型（定案）
+| 管线阶段 | 理论算法延迟 | 实机计算/抖动预算 | 累计预算 |
+| :--- | :---: | :---: | :---: |
+| 1. WASAPI Capture 周期 (`IAudioClient3`) | 10.0 ms | 2.0 ms | 12.0 ms |
+| 2. Capture -> DSP 无锁缓冲 + RNNoise 10ms 帧 | 10.0 ms | 1.5 ms | 23.5 ms |
+| 3. 48kHz->16kHz 降采样 + 凑齐 40ms AI 分块（扣减已缓冲 10ms） | 30.0 ms | 1.0 ms | 54.5 ms |
+| 4. MeanVC 2 流式推理（265K E-Core，RTF <= 0.60） | 0.0 ms | 24.0 ms | 78.5 ms |
+| 5. SOLA 平滑窗（10ms 重叠）+ 16kHz->48kHz 升采样 | 10.0 ms | 1.5 ms | 90.0 ms |
+| 6. Post-DSP + WASAPI Render 周期与驱动缓冲 | 10.0 ms | 15.0 ms | **115.0 ms** |
+| **架构预留安全余量（驱动差异/系统抖动）** | — | **25.0 ms** | **总红线 <= 140.0 ms** |
 
-| 层级 | 方案 | 定位 |
-| --- | --- | --- |
-| 主力变声 | **MeanVC 2**（ONNX 量化、流式） | 音质与相似度优先，CPU 单核实时 |
-| 极速兜底 | **LLVC** | 低算力机器或 MeanVC 2 不可用时接管 |
-| 特效链 | 纯 Rust DSP | 零开销、零分配的增益/限幅/滤波类效果 |
-| 前端降噪 | **RNNoise** | 采集后第一道，降稳态噪声 |
-| 端点检测 | **Silero VAD v5** | 驱动 40ms Pre-Roll 与 200ms 静音休眠 |
+- **Wave 1 裸管线（无 AI，Bypass 模式）实测验收线**：中位延迟 **<= 35.0 ms**（目标 <= 30.0 ms）。
 
-### 时序约束
+---
 
-- **40ms Pre-Roll**：VAD 判定"开始说话"时，必须把判定前 40ms 的音频一并送入推理，防止吞字。
-- **200ms 静音休眠**：连续静音达到 200ms 后，推理与重采样线程进入休眠，唤醒不得产生爆音。
-- 推理与播放之间不允许出现"等模型"的阻塞；欠载时播放端补静音并计数。
+## 4. 音频设备模式与故障恢复状态机
 
-## 4. 目录职责（与 Workspace 对齐）
+### 4.1 强制端点与模式规范
 
-| 路径 | 职责 |
-| --- | --- |
-| `crates/vc-protocol` | 进程间消息、状态码、版本号；无 IO 实现 |
-| `crates/vc-audio-io` | 采集/播放端点、设备枚举、环形缓冲游标 |
-| `crates/vc-dsp` | 纯 Rust 特效链、重采样、增益斜坡 |
-| `crates/vc-inference` | 模型会话、量化、流式窗口调度 |
-| `crates/vc-engine` | 守护进程入口、线程编排、Named Pipe 服务端 |
-| `apps/` | Tauri v2 控制端（M3 起） |
-| `models/scripts/` | 模型转换/量化脚本（**非运行时**） |
-| `bench/` | 压测与回归报告（`bench/reports/` 不入库） |
+- **严禁默认使用 WASAPI Exclusive Mode**：多游戏、语音软件共存场景下，独占模式必然造成其他软件无声或打开失败。全链路锁定 **WASAPI Shared Mode + Event-Driven (`AUDCLNT_STREAMFLAGS_EVENTCALLBACK`)**。
+- **虚拟声卡无关原则**：引擎不硬编码寻找 VB-Cable。任何 `DEVICE_STATE_ACTIVE` 的 Render 端点均可作为输出目标（本机默认使用 Voicemeeter VAIO 端点验证；Wave 3 切换自研 SYSVAD）。
+- **损坏设备自动过滤**：枚举阶段强制过滤非 `DEVICE_STATE_ACTIVE` 及无法读取 MixFormat 的异常实例（如本机探针发现的 ToDesk Error 实例）。
 
-## 5. 明确不做
+### 4.2 引擎运行状态机（Wave 2 完整生效）
 
-- 不做游戏进程注入、不做画面 Overlay Hook（违反 `docs/INVARIANTS.md` 第 1 条）。
-- 不做 GPU 推理路径作为默认；独显占用必须恒为 0。
-- 不做左侧边栏式 IDE 风格 UI；M3 只允许顶部导航栏浅色布局。
+```text
+[Stopped] --(Start)--> [Starting] --(Streams OK)--> [Running]
+   ▲                       │                            │
+   │                  (Init Fail)             (Device Lost / Error)
+   │                       ▼                            ▼
+   └────────────────── [Faulted] <---(Retries>5)--- [Recovering]
+                                                        │ (Re-open OK, 退避 200ms/500ms/1s)
+                                                        └──> [Running]
+```
 
-## 6. Wave 1 架构终审裁决（2026-12-08）
+---
 
-1. **WASAPI 模式定案**：默认 **Shared Mode + Event-Driven**（`AUDCLNT_STREAMFLAGS_EVENTCALLBACK`）。优先 `IAudioClient3::GetSharedModeEnginePeriod` + `InitializeSharedAudioStream` 申请驱动允许的最小硬件周期；驱动不支持时自动回退 `IAudioClient::Initialize`，并向调用方回报实际协商周期（ms）。**严禁默认 Exclusive Mode**。
-2. **虚拟声卡端点无关架构**：引擎只面向任意 Capture / Render 端点工作，不绑定具体虚拟声卡产品。本机默认可直接使用 Voicemeeter VAIO 端点；压测与回归链路统一采用 **WASAPI Loopback**，待 M4 自研 SYSVAD 驱动落地后再替换默认端点。
+## 5. 代码仓库拓扑与目录职责
+
+```text
+D:\AAA-BianShen\
+├── AGENTS.md                 # 多 Agent 协作最高纪律
+├── MASTER_TASK_BOARD.md      # 波次与泳道状态单一看板
+├── Cargo.toml                # Workspace 根配置、统一依赖版本与严苛 Lint
+├── crates/
+│   ├── vc-protocol/          # 冻结的跨模块类型、Trait 与 Named Pipe IPC 协议（零业务逻辑）
+│   ├── vc-audio-io/          # Windows WASAPI 枚举/共享事件流/Loopback/重采样
+│   ├── vc-dsp/               # 480帧拼装、RNNoise、Pre-Roll VAD 休眠、SOLA、特效、Limiter
+│   ├── vc-inference/         # ORT 纯 CPU 引擎、265K E-Core 亲和性、VoiceConverter 实现
+│   └── vc-engine/            # 4 线程引擎总装、CLI 压测入口、Named Pipe 服务与热键守护
+├── apps/desktop-ui/          # Wave 2: Tauri v2 浅色顶栏前端
+├── models/scripts/           # 离线 Python ONNX 导出、INT8 量化与基准脚本（禁入运行时）
+├── bench/                    # 自动化压测脚本（报告输出至被忽略的 bench/reports/）
+├── driver/                   # Wave 3: 自研 SYSVAD 虚拟麦克风驱动
+├── scripts/gate.ps1          # 机械门禁脚本（6 项静态与编译测试检查）
+└── docs/                     # 架构师权威文档集（PRD / ARCHITECTURE / CONTRACTS / INVARIANTS / ADR / GATES / ENV_BASELINE）
+```

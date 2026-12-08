@@ -16,11 +16,11 @@
 | 批次 | 标题 | 归属 | 状态 | 备注 |
 | --- | --- | --- | --- | --- |
 | P0-00 | 环境探针 + 开发基座与机械门禁初始化 | P0 | DONE | commit `eb720a0`，gate 6/6 全绿 |
-| W1-00 | Wave 1 契约冻结、依赖锁死与 Worktree 预置 | Wave 1 | DONE | 仓库根 `D:\AAA-BianShen`；worktree 根 `D:\AAA-BianShen-wt\`；docs/UI_DESIGN.md、ADR-007、CONTRACTS 与 gate Check 7 已并入 |
+| W1-00 | Wave 1 契约冻结、依赖锁死与 Worktree 预置 | Wave 1 | DONE | 仓库根 `D:\AAA-BianShen`；worktree 根 `D:\AAA-BianShen-wt\`；本批次按首席架构师 6 份定稿原样落盘，gate Check 1 覆盖 9 份权威文档，`vc-protocol` 按 `docs/CONTRACTS.md` §1–2 冻结 |
 | W1-A | WASAPI 低延迟音频 I/O 引擎 | Wave 1 Lane A | IN_PROGRESS | 分支 `w1/audio-io`，worktree `D:\AAA-BianShen-wt\w1-audio` |
 | W1-B | 零分配 DSP 链 + RNNoise + VAD 休眠防吞字 + SOLA | Wave 1 Lane B | IN_PROGRESS | 分支 `w1/dsp-core`，worktree `D:\AAA-BianShen-wt\w1-dsp` |
 | W1-C | ONNX 流式推理 + 265K E-Core 隔离 + MeanVC 2 压测 | Wave 1 Lane C | IN_PROGRESS | 分支 `w1/infer-core`，worktree `D:\AAA-BianShen-wt\w1-infer` |
-| W1-INT | Wave 1 合流、总装与真机压测封箱 | Wave 1 | BLOCKED_ON_W1_ABC | 三路分支全部交付后由架构师下发 |
+| W1-INT | Wave 1 合流、总装与真机压测封箱 | Wave 1 | BLOCKED_ON_W1_ABC | 三路分支全部交付后由架构师下发；现有 worktree 留有基于旧契约的预冻结提交（`f1014e5` / `5384e5b` / `25130cc`），合流前须按本版 `docs/CONTRACTS.md` 适配 |
 
 ## 3. 变更规则
 

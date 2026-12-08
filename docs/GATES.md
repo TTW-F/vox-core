@@ -1,77 +1,59 @@
-# GATES.md — 门禁规范
+# GATES.md — 质量门禁、压测方法论与波次验收标准
 
-> 门禁分两层：**静态/编译门禁**（每批次强制，`scripts/gate.ps1` 机械执行）与
-> **动态性能回归门禁**（M1 起随批次启用）。任何一层不通过，批次不得提交验收。
+- **文档状态**：FROZEN（首席架构师定稿，取代 P0-00 草案）
 
-## 1. 静态 / 编译门禁：`scripts/gate.ps1`
+---
 
-调用方式（PowerShell 5.1 与 PowerShell 7+ 均适用）：
+## 1. 静态与编译机械门禁（`scripts/gate.ps1`，每次提交必跑）
 
-```powershell
-powershell -ExecutionPolicy Bypass -File scripts\gate.ps1
-```
+任意分支提交前必须执行 `powershell -ExecutionPolicy Bypass -File scripts/gate.ps1`，**6/6 全绿且退出码为 `0`**：
 
-退出码语义：**全绿 `0`；任一检查失败 `1`**。失败项以红色 `[FAIL]` 输出并给出文件、行号或命令原文。
+1. **治理与架构文档完整性**：`AGENTS.md`、`MASTER_TASK_BOARD.md`、`docs/ENV_BASELINE.md`、`docs/PRD.md`、`docs/ARCHITECTURE.md`、`docs/CONTRACTS.md`、`docs/INVARIANTS.md`、`docs/ADR.md`、`docs/GATES.md` 全部存在且非空。
+2. **源码体积上限**：`crates/`、`apps/`、`bench/` 下所有 `.rs`、`.ts`、`.tsx` 文件严格 <= 450 行。
+3. **运行时语言边界**：`crates/` 与 `apps/` 下零 `.py` 文件。
+4. **实时热路径静态扫描**：所有带 `// @rt-hot-path` 标记的 `.rs` 文件（`#[cfg(test)]` 之前），严禁出现 `Mutex`、`RwLock`、`println!`、`eprintln!`、`dbg!`、`format!`、`Vec::new`、`vec![`、`Box::new`、`String::from`、`.to_string()`。
+5. **Rust 严格规范**：`cargo fmt --all -- --check` + `cargo clippy --workspace --all-targets -- -D warnings`（叠加根 `Cargo.toml` 禁止生产代码 `unwrap`/`expect`/`panic`）。
+6. **全量单元测试**：`cargo test --workspace` 100% 通过，回执须严格引用终端真实用例计数。
 
-| # | 检查项 | 规则 | 失败输出 |
-| --- | --- | --- | --- |
-| 1 | 治理文件存在性（10 份权威文档） | `AGENTS.md`、`MASTER_TASK_BOARD.md`、`README.md`、`docs/ENV_BASELINE.md`、`docs/ARCHITECTURE.md`、`docs/INVARIANTS.md`、`docs/GATES.md`、`docs/UI_DESIGN.md`、`docs/CONTRACTS.md`、`docs/ADR.md` 必须存在且字节数 `> 50` | 缺失文件路径 / 实际字节数 |
-| 2 | 单文件 450 行上限 | 遍历 `crates/`、`apps/`、`bench/` 下所有 `.rs`、`.ts`、`.tsx`；排除 `target/`、`node_modules/`；任一行数 `> 450` 即失败 | 文件名 + 实际行数 |
-| 3 | 运行时边界 | `crates/`、`apps/` 下出现任何 `.py` 即失败（Python 只允许在 `models/scripts/`） | 违规 `.py` 路径 |
-| 4 | 实时热路径静态扫描 | 所有含 `// @rt-hot-path` 的 `.rs` 文件，仅扫描 `#[cfg(test)]` 之前的区域；命中下列模式即失败 | 文件:行号 + 命中模式 + 原文 |
-| 5 | 格式与严苛静态检查 | `cargo fmt --all -- --check`；`cargo clippy --workspace --all-targets -- -D warnings` | 命令原始输出 + 退出码 |
-| 6 | Workspace 全量测试 | `cargo test --workspace` | 测试原始输出 + 失败用例 |
-| 7 | Wave 2 前端原语与无 GPU 扫描 | 见 1.1 节；`apps/desktop-ui/package.json` 不存在时 `[SKIP]`，存在即硬拦截 | 依赖名 / 文件:行号 / 缺失项 |
+---
 
-### 检查 4 的违禁模式（12 条，逐条精确匹配）
+## 2. 分 Crate 强制单元测试矩阵（Wave 1）
 
-- 锁与同步：`std::sync::Mutex`、`Mutex::new`、`RwLock`
-- 打印与格式化：`println!`、`eprintln!`、`dbg!`、`format!`
-- 堆分配：`Vec::new`、`vec![`、`Box::new`、`String::from`、`.to_string()`
+| Crate | 必须覆盖的核心测试点 |
+| :--- | :--- |
+| `vc-protocol` | 全局常量数学一致性（48000/100=480, 16000*40/1000=640）、各 Config `Default` 铁律断言（默认 `CpuOnly`、默认 `denoise=true`） |
+| `vc-audio-io` | 多声道→单声道下混与单声道→多声道扩展精度、端点子串模糊匹配与大小写处理、损坏端点过滤、无锁队列满/空计数器递增不阻塞、非 48kHz 重采样器预分配 |
+| `vc-dsp` | RNNoise `[-1.0, 1.0]` ↔ `[-32768.0, 32767.0]` 往返幅度无失真、480 点任意切块拼装边界、40ms Pre-Roll 开口首帧完整吐出、200ms 静音进入休眠、SOLA 接缝一阶差分无爆音尖峰、Soft Limiter 严格钳位 `[-0.98, 0.98]`、对讲机滤波器数值稳定无 NaN/Inf |
+| `vc-inference` | 265K 混合大小核 `EfficiencyClass` 探测与亲和掩码生效校验、`BypassConverter` 零误差直通、`OnnxStreamingConverter` 加载合成流式 ONNX 连续推理 200 块无内存泄漏 + 10 次热切 Embedding 耗时 < 50ms |
 
-补充约束（不弱化上述规则，仅防止标记被整体移除）：若仓库中**不存在任何** `// @rt-hot-path` 标记文件，检查 4 同样判失败。
+---
 
-### 检查 5 的配置前提
+## 3. 实机硬件在环（HIL）压测方法论
 
-- `Cargo.toml` 的 `[workspace.lints.clippy]` 强制 `unwrap_used`、`expect_used`、`panic`、`todo`、`unimplemented`、`dbg_macro` 为 `deny`。
-- `clippy.toml` 仅对测试代码豁免 `unwrap`/`expect`（`allow-unwrap-in-tests`、`allow-expect-in-tests`）。
-- 任何 `#![allow(...)]`、放宽 lints、修改本脚本阈值的提交视为作弊，整单作废。
+### 3.1 DSP 吞吐压测（`vc-engine bench-dsp --seconds 10`，Release 构建）
 
-### 1.1 检查 7：Wave 2 前端 Radix 原语与无 GPU 视觉门禁
+- 合成 10 秒 48kHz 测试信号（正弦人声模拟 + 突发宽带键盘噪声），全开 RNNoise + VAD + Walkie-Talkie + Limiter，运行 1,000 帧。
+- **验收线**：单帧（10ms）处理耗时均值 < 0.8 ms，**P99 <= 1.5 ms（RTF <= 0.15）**。
 
-**自动激活条件**：`apps/desktop-ui/package.json` 存在即启用；不存在时输出 `[SKIP] Wave 2 UI not initialized yet`，不参与失败判定。
+### 3.2 WASAPI 环回端到端延迟压测（`vc-engine bench-loopback`，Release 构建）
 
-| 子项 | 规则 |
-| --- | --- |
-| 依赖黑名单 | `package.json` 的 `dependencies` / `devDependencies` / `peerDependencies` 中出现 `antd`、`@mui/`、`@chakra-ui/`、`@mantine/`、`bootstrap`、`daisyui`、`element-`、`framer-motion`、`gsap`、`lottie-web`、`three`、`@react-spring/` 任一即失败 |
-| 源码违禁 | 扫描 `apps/desktop-ui/src/**/*.ts,*.tsx`：出现 `<select`、`type="range"`、`window.confirm`、`window.alert`、`backdrop-blur`、`backdrop-filter`、`dark:` 任一即失败并报文件:行号 |
-| Radix 原语存在性 | `package.json` 必须声明 `@radix-ui/react-tabs`、`@radix-ui/react-switch`、`@radix-ui/react-slider`、`@radix-ui/react-select`、`@radix-ui/react-dialog` |
-| 无 GPU 配置 | `apps/desktop-ui/src-tauri/` 下必须显式出现 `--disable-gpu` 配置（缺失即失败） |
+- **测量原理**：打开同一激活 Render 端点（如 `Voicemeeter Input`）的 Shared Event Render 流与 `AUDCLNT_STREAMFLAGS_LOOPBACK` 捕获流。
+- **测试信号**：每隔 250ms 通过真实无锁管线（`rtrb -> vc-dsp -> [可选 AI] -> rtrb -> Render`）注入 1 个 5ms 1kHz 突发正弦脉冲（幅度 0.4），共 20 次。
+- **时间判定**：记录脉冲写入 DSP 入口的高精度单调时间戳 `t_in`（`Instant::now()`），在 Loopback 捕获流中以包络上升沿阈值（幅度 > 0.08 且带 120ms 防重触发死区）检测脉冲到达时间戳 `t_out`，单次延迟 `L_i = t_out - t_in`。
+- **验收线**：
+  - 裸管线（Bypass + RNNoise ON）：**Median <= 35 ms，P95 <= 42 ms，underruns == 0，overruns == 0**。
+  - AI 完整管线（MeanVC 2 ONNX ON）：**Median <= 140 ms，P95 <= 155 ms，RTX 5060 Ti 占用 == 0%**。
 
-设计依据见 `docs/UI_DESIGN.md`，决策记录见 `docs/ADR.md` ADR-007。
+---
 
-## 2. 动态性能回归门禁（M1–M4）
+## 4. 波次封箱签字标准
 
-每批次必须在 `bench/` 留可复现脚本，报告写入 `bench/reports/`（不入库），并附原始日志与采样命令。
-
-| 阶段 | 指标 | 阈值 | 采样方法 |
-| --- | --- | --- | --- |
-| M1 | 端到端延迟 | p95 `<= 140ms` | 采集时间戳 → 播放写出，30 分钟混合语料 |
-| M1 | 音频欠载（xrun） | `0` 次 / 30 分钟 | 采集/播放回调欠载计数器 |
-| M1 | 静音休眠 CPU | `< 0.5%`（整机） | 静音 ≥ 200ms 后 5 分钟均值 |
-| M1 | Pre-Roll 防吞字 | 句首 40ms 保留率 `100%` | 爆破音/气声语料对拍 |
-| M2 | 单核 RTF | `< 0.65` | 单帧推理耗时 / 帧时长，取 p95 |
-| M2 | 说话时 CPU | `<= 8%`（整机） | 任务管理器/性能计数器进程 CPU |
-| M2 | 独显占用 | `0%`，显存 `0 MB` | `nvidia-smi` 30 分钟采样，本进程零分配 |
-| M2 | 切音色 | `< 100ms`，无爆音 | 点击 → 新音色首帧；波形斜率检查 |
-| M2 | 兜底切换 | LLVC 接管中断 `<= 1` 帧 | 强制卸载主模型后播放连续性 |
-| M3 | 托盘驻留内存 | `<= 300MB` | 引擎 + 托盘进程 Working Set 之和 |
-| M3 | 退托盘销毁视图 | WebView 渲染进程消失 | 进程列表截图 + 句柄检查 |
-| M3 | UI 视觉 | 纯浅色、顶部导航、无侧边栏 | 截图人工审查 |
-| M3 | WebView2 GPU 加速 | 关闭 | 启动参数/注册表证据 |
-| M4 | 驱动安装/卸载/回滚 | 100% 成功 | 100 次安装循环脚本 |
-| M4 | 兼容性 | 主流反作弊零误判 | 兼容性矩阵回归 |
-
-## 3. 门禁自测要求
-
-每批次提交前必须做一次"反证"：故意写入一条违规（如实时热路径内的 `println!`），确认 `gate.ps1` 准确拦截并给出 `文件:行号`；随后还原违规行，再次全绿。反证记录随交付回执一并提交。
+- **Wave 1 封箱标准 (`W1-INT`)**：
+  1. `W1-A / W1-B / W1-C` 全部合入 `main`，临时 worktree 全部清理干净。
+  2. `scripts/gate.ps1` 6/6 全绿；更新 `gate.ps1` Check 1 覆盖全部 9 份治理与架构文档。
+  3. Release 实测通过：`bench-dsp` P99 <= 1.5ms、`bench-loopback` 裸管线 <= 35ms、`vc-inference` E-Core 亲和生效且 ORT 合成流式 200 块零报错、MeanVC 2 上游压测数据落盘并审计。
+- **Wave 2 封箱标准 (`W2-INT`)**：
+  1. 完整 Tauri v2 浅色顶栏应用可运行，点击关闭退托盘后任务管理器确认 WebView2 进程消失且 `vc-engine.exe` 内存 <= 300MB。
+  2. 在真实游戏（高 GPU 负载）+ 语音软件中连续开黑 30 分钟：0 掉帧、0 崩溃、RTX 5060 Ti 变声进程占用 0%、切音色 < 100ms。
+- **Wave 3 封箱标准 (`W3-INT`)**：
+  1. 自有品牌 SYSVAD 虚拟麦克风安装/卸载干净，完成代码签名与反作弊兼容性回归。

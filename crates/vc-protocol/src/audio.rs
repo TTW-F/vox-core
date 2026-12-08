@@ -12,6 +12,27 @@ pub const INFER_SAMPLE_RATE: u32 = 16_000;
 /// One inference chunk: 40 ms at 16 kHz (640 samples).
 pub const INFER_CHUNK_SAMPLES: usize = 640;
 
+/// Pre-roll history: 4 frames of 480 samples (40 ms at 48 kHz).
+pub const PREROLL_FRAMES_48K: usize = 4;
+
+/// SOLA overlap window: 10 ms at 16 kHz (160 samples).
+pub const SOLA_OVERLAP_SAMPLES_16K: usize = 160;
+
+/// SOLA maximum correlation lag: 4 ms at 16 kHz (64 samples).
+pub const SOLA_MAX_LAG_SAMPLES_16K: usize = 64;
+
+/// Capture-to-DSP ring buffer: 100 ms at 48 kHz.
+pub const RB_CAP_TO_DSP_SAMPLES: usize = 4_800;
+
+/// DSP-to-inference ring buffer: 200 ms at 16 kHz.
+pub const RB_DSP_TO_INFER_SAMPLES: usize = 3_200;
+
+/// Inference-to-output ring buffer: 100 ms at 48 kHz.
+pub const RB_INFER_TO_OUT_SAMPLES: usize = 4_800;
+
+/// Monitor (earback) bypass ring buffer: 100 ms at 48 kHz.
+pub const RB_MONITOR_SAMPLES: usize = 4_800;
+
 /// Direction of a WASAPI endpoint.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EndpointFlow {
@@ -65,6 +86,49 @@ mod tests {
         assert_eq!(DSP_FRAME_SAMPLES * 1000 / INTERNAL_SAMPLE_RATE as usize, 10);
         assert_eq!(INFER_CHUNK_SAMPLES, 640);
         assert_eq!(INFER_CHUNK_SAMPLES * 1000 / INFER_SAMPLE_RATE as usize, 40);
+    }
+
+    #[test]
+    fn preroll_and_sola_constants_match_contract() {
+        assert_eq!(PREROLL_FRAMES_48K, 4);
+        assert_eq!(
+            PREROLL_FRAMES_48K * DSP_FRAME_SAMPLES * 1000 / INTERNAL_SAMPLE_RATE as usize,
+            40
+        );
+        assert_eq!(SOLA_OVERLAP_SAMPLES_16K, 160);
+        assert_eq!(
+            SOLA_OVERLAP_SAMPLES_16K * 1000 / INFER_SAMPLE_RATE as usize,
+            10
+        );
+        assert_eq!(SOLA_MAX_LAG_SAMPLES_16K, 64);
+        assert_eq!(
+            SOLA_MAX_LAG_SAMPLES_16K * 1000 / INFER_SAMPLE_RATE as usize,
+            4
+        );
+    }
+
+    #[test]
+    fn ring_buffer_capacities_match_contract() {
+        assert_eq!(RB_CAP_TO_DSP_SAMPLES, 4_800);
+        assert_eq!(
+            RB_CAP_TO_DSP_SAMPLES * 1000 / INTERNAL_SAMPLE_RATE as usize,
+            100
+        );
+        assert_eq!(RB_DSP_TO_INFER_SAMPLES, 3_200);
+        assert_eq!(
+            RB_DSP_TO_INFER_SAMPLES * 1000 / INFER_SAMPLE_RATE as usize,
+            200
+        );
+        assert_eq!(RB_INFER_TO_OUT_SAMPLES, 4_800);
+        assert_eq!(
+            RB_INFER_TO_OUT_SAMPLES * 1000 / INTERNAL_SAMPLE_RATE as usize,
+            100
+        );
+        assert_eq!(RB_MONITOR_SAMPLES, 4_800);
+        assert_eq!(
+            RB_MONITOR_SAMPLES * 1000 / INTERNAL_SAMPLE_RATE as usize,
+            100
+        );
     }
 
     #[test]

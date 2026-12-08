@@ -16,10 +16,11 @@
 
 1. `AGENTS.md`（本文件）
 2. `MASTER_TASK_BOARD.md`（当前波次与批次状态）
-3. `docs/INVARIANTS.md`（不可违背的工程铁律）
-4. `docs/CONTRACTS.md`（本波次冻结契约索引）
-5. `docs/UI_DESIGN.md`（前端设计系统与 Radix 原语约束）
-6. 本批次的 TASK SHEET，特别是其中的 `WRITE_ALLOWLIST`
+3. `docs/PRD.md`（产品需求与体验边界）
+4. `docs/INVARIANTS.md`（不可违背的工程铁律）
+5. `docs/CONTRACTS.md`（跨模块接口、缓冲容量与 IPC 契约）
+6. `docs/UI_DESIGN.md`（前端设计系统与 Radix 原语约束）
+7. 本批次的 TASK SHEET，特别是其中的 `WRITE_ALLOWLIST`
 
 涉及具体模块时，再读 `docs/ARCHITECTURE.md`、`docs/GATES.md` 与 `docs/ADR.md`。
 
@@ -32,7 +33,7 @@
    - 一次性在兄弟目录 `D:\AAA-BianShen-wt\` 下创建本波次全部并行分支与独立 git worktree。
 2. **第 2 拍 多 Agent 真并行施工（`W*-A / B / C / ...`，3–4 路同时启动）**
    - 每个 Agent 独占一个 git worktree 与一段互斥目录写权限。
-   - 并行 Agent 严禁触碰根 `Cargo.toml`、`Cargo.lock`、`crates/vc-protocol/` 与 `MASTER_TASK_BOARD.md`。
+   - 并行 Agent 严禁触碰根 `Cargo.toml`、`Cargo.lock`、`crates/vc-protocol/`、`docs/` 与 `MASTER_TASK_BOARD.md`。
 3. **第 3 拍 `W*-INT` 合流与封箱（1 个集成 Agent）**
    - 把本波次所有分支合入 `main`，在 `vc-engine` 完成总装连线。
    - 跑全量机械门禁 + 真机硬件压测，清理临时 worktree，更新看板并推送远端。
@@ -40,7 +41,7 @@
 ## 4. 并行 Worker 写权限硬规则（违者整单作废）
 
 - **只允许写**任务单 `WRITE_ALLOWLIST` 列出的路径；提交前必须用 `git diff --name-only main` 自证改动范围。
-- **严禁修改**：根 `Cargo.toml`、`Cargo.lock`、`crates/vc-protocol/**`、`MASTER_TASK_BOARD.md`、`scripts/gate.ps1`。
+- **严禁修改**：根 `Cargo.toml`、`Cargo.lock`、`crates/vc-protocol/**`、`docs/**`、`MASTER_TASK_BOARD.md`、`scripts/gate.ps1`。
 - **严禁新增**任何依赖、crate、前端包；契约缺什么，停下来报告，不得自行扩契约。
 - 严禁把 `main` 合入自己的分支，严禁切换/污染其他 worktree，只在自身分支上提交。
 - 任何跨模块需求都必须在 `W*-00` 阶段提给架构师，进入并行期后一律视为阻塞。

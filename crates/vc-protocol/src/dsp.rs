@@ -24,6 +24,8 @@ pub struct DspConfig {
     pub walkie_talkie_enabled: bool,
     /// VAD + hangover gating toggle.
     pub vad_enabled: bool,
+    /// RNNoise speech-probability threshold for entering `Speech`.
+    pub vad_prob_threshold: f32,
     /// How long speech must be absent before the chain sleeps, in ms.
     pub vad_hangover_ms: u32,
     /// Audio kept before speech onset to avoid clipping word starts, in ms.
@@ -38,6 +40,7 @@ impl Default for DspConfig {
             denoise_enabled: true,
             walkie_talkie_enabled: false,
             vad_enabled: true,
+            vad_prob_threshold: 0.45,
             vad_hangover_ms: 200,
             preroll_ms: 40,
         }
@@ -49,8 +52,12 @@ impl Default for DspConfig {
 pub struct DspTelemetry {
     /// Linear RMS of the last processed frame.
     pub rms_level: f32,
+    /// RNNoise speech probability of the last processed frame.
+    pub vad_probability: f32,
     /// Current VAD state.
     pub vad_state: VadState,
+    /// Whether the inference thread is parked in silence.
+    pub ai_sleeping: bool,
     /// Total frames processed since start.
     pub frames_processed: u64,
     /// Wall-clock microseconds spent on the last frame.
@@ -67,6 +74,7 @@ mod tests {
         assert!(config.denoise_enabled);
         assert!(config.vad_enabled);
         assert!(!config.walkie_talkie_enabled);
+        assert_eq!(config.vad_prob_threshold, 0.45);
         assert_eq!(config.vad_hangover_ms, 200);
         assert_eq!(config.preroll_ms, 40);
     }
@@ -75,11 +83,15 @@ mod tests {
     fn telemetry_carries_vad_state() {
         let telemetry = DspTelemetry {
             rms_level: 0.25,
+            vad_probability: 0.62,
             vad_state: VadState::Speech,
+            ai_sleeping: false,
             frames_processed: 42,
             last_frame_us: 120,
         };
         assert_eq!(telemetry.vad_state, VadState::Speech);
+        assert_eq!(telemetry.vad_probability, 0.62);
+        assert!(!telemetry.ai_sleeping);
         assert_eq!(telemetry.frames_processed, 42);
     }
 }

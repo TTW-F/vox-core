@@ -1,20 +1,27 @@
 //! Streaming inference contracts frozen for Wave 1.
 
 /// Execution backend selection. Only CPU is allowed by invariant.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum InferenceBackend {
     /// Pure CPU execution (mandatory default; the dGPU stays at 0%).
-    #[default]
     CpuOnly,
     /// Reserved for future iGPU offload; never selected by default.
     AutoIgpu,
 }
 
+// The frozen contract mandates an explicit `Default` impl; keep it even though
+// `clippy::derivable_impls` would prefer `#[derive(Default)]`.
+#[allow(clippy::derivable_impls)]
+impl Default for InferenceBackend {
+    fn default() -> Self {
+        Self::CpuOnly
+    }
+}
+
 /// Model family driving the converter.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ModelKind {
     /// Zero-cost pass-through, used when no model is loaded.
-    #[default]
     Bypass,
     /// MeanVC 2 quantized streaming graph.
     MeanVc2,

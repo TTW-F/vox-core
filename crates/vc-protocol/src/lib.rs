@@ -12,7 +12,9 @@ pub mod inference;
 
 pub use audio::{
     AudioEndpointInfo, EndpointFlow, StreamMetrics, DSP_FRAME_SAMPLES, INFER_CHUNK_SAMPLES,
-    INFER_SAMPLE_RATE, INTERNAL_SAMPLE_RATE,
+    INFER_SAMPLE_RATE, INTERNAL_SAMPLE_RATE, PREROLL_FRAMES_48K, RB_CAP_TO_DSP_SAMPLES,
+    RB_DSP_TO_INFER_SAMPLES, RB_INFER_TO_OUT_SAMPLES, RB_MONITOR_SAMPLES, SOLA_MAX_LAG_SAMPLES_16K,
+    SOLA_OVERLAP_SAMPLES_16K,
 };
 pub use dsp::{DspConfig, DspTelemetry, VadState};
 pub use inference::{
