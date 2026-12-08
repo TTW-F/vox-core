@@ -1,38 +1,24 @@
-//! Capture / playback endpoint layer (skeleton only in P0-00).
+//! Low-latency WASAPI capture / render / loopback I/O for the vox-core engine.
 //!
-//! Real WASAPI capture and virtual-cable routing land in M1; this crate
-//! currently exposes the real-time discipline reference module only.
+//! Wave 1 lane A. The streaming thread only touches preallocated buffers,
+//! atomic counters and an SPSC ring; COM setup, resampler construction and all
+//! buffer allocation happen once at stream open time.
+//!
+//! The audio contract is mirrored locally in `contract.rs`: the Wave 1 lock
+//! forbids adding a crate dependency, and `vc-protocol` stays read-only here.
 
-#![forbid(unsafe_code)]
+mod contract;
 
+pub mod device;
+pub mod error;
+pub mod resample;
 pub mod rt_guard;
+pub mod rt_loop;
+pub mod stream;
 
-/// Endpoint direction as seen by the engine.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum EndpointKind {
-    /// Microphone or virtual capture device.
-    Capture,
-    /// Speaker or virtual playback device.
-    Playback,
-}
-
-impl EndpointKind {
-    /// Stable tag used in logs and named-pipe payloads.
-    pub const fn tag(self) -> &'static str {
-        match self {
-            Self::Capture => "capture",
-            Self::Playback => "playback",
-        }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::EndpointKind;
-
-    #[test]
-    fn endpoint_tags_are_stable() {
-        assert_eq!(EndpointKind::Capture.tag(), "capture");
-        assert_eq!(EndpointKind::Playback.tag(), "playback");
-    }
-}
+pub use contract::{
+    AudioEndpointInfo, EndpointFlow, StreamMetrics, DSP_FRAME_SAMPLES, INFER_CHUNK_SAMPLES,
+    INFER_SAMPLE_RATE, INTERNAL_SAMPLE_RATE,
+};
+pub use error::AudioIoError;
+pub use rt_loop::RtCounters;
