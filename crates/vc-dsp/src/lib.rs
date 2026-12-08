@@ -1,42 +1,31 @@
-//! Pure-Rust DSP effect chain (skeleton only in P0-00).
+//! Zero-allocation 48 kHz DSP chain for vox-core Wave 1 lane B.
 //!
-//! Zero-allocation effect kernels land in M1; P0-00 pins the real-time
-//! discipline reference module that the gate checks.
+//! Stages: RNNoise denoise -> probability/energy VAD with 40 ms pre-roll and
+//! hangover sleep gate -> gain/band-pass/soft-clip/limiter effects -> SOLA
+//! seam smoothing. All reusable buffers are allocated once at construction;
+//! the per-frame real-time path performs stack arithmetic only.
 
 #![forbid(unsafe_code)]
 
+mod construct;
+
+pub mod contract;
+pub mod denoise;
+pub mod effects;
+pub mod error;
+pub mod framer;
+pub mod pipeline;
+pub mod resample;
 pub mod rt_guard;
+pub mod sola;
+pub mod vad_gate;
 
-/// Effect slots reserved by the M1 pipeline.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum EffectSlot {
-    /// Noise suppression stage.
-    Denoise,
-    /// Pitch / formant shift stage.
-    VoicePrint,
-    /// Output limiter stage.
-    Limiter,
-}
-
-impl EffectSlot {
-    /// Stable ordinal used by preset serialization.
-    pub const fn ordinal(self) -> u8 {
-        match self {
-            Self::Denoise => 0,
-            Self::VoicePrint => 1,
-            Self::Limiter => 2,
-        }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::EffectSlot;
-
-    #[test]
-    fn slots_keep_stable_order() {
-        assert_eq!(EffectSlot::Denoise.ordinal(), 0);
-        assert_eq!(EffectSlot::VoicePrint.ordinal(), 1);
-        assert_eq!(EffectSlot::Limiter.ordinal(), 2);
-    }
-}
+pub use construct::build_pipeline;
+pub use contract::{
+    DspConfig, DspTelemetry, VadState, DSP_FRAME_SAMPLES, INFER_CHUNK_SAMPLES, INFER_SAMPLE_RATE,
+    INTERNAL_SAMPLE_RATE,
+};
+pub use error::DspError;
+pub use framer::FrameAssembler;
+pub use pipeline::DspPipeline;
+pub use resample::RateConverter;
