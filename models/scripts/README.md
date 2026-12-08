@@ -10,6 +10,7 @@ appear under `crates/` or `apps/` (gate check 3).
 | `gen_synthetic_stream_onnx.py` | Generates `bench/reports/synthetic_stream.onnx`, a miniature streaming graph used by the Rust `OnnxStreamingConverter` integration test to exercise a real ORT end-to-end path in any offline environment. |
 | `bench_meanvc2_cpu.py` | Probes MeanVC 2 / LLVC ONNX availability and, when a weight is present, measures 40 ms chunk mean / p99 / RTF on CPU only. Missing weights or runtime produce an `UNTESTED` row with upstream links and checksum steps; no number is invented. |
 | `bench_meanvc2_official.py` | Runs the official PyTorch `runtime/run_rt.py` from a cloned ASLP-lab/MeanVC2 repo on a fixed CPU affinity; uses a zero speaker proxy and writes `bench/reports/meanvc2_official_bench.json`. Measures ASR + DiT + Vocos cost, not voice quality. |
+| `export_meanvc2_dit_onnx.py` | Exports the official 40 ms DiT decoder to a stateless ONNX step (`x=[1,8,80]`, `cond=[1,8,256]`, `spks=[1,256]` -> `mel=[1,8,80]`). Uses the torch 2.9 dynamo exporter and opset 20; no KV cache, not a full streaming graph. |
 
 ## Frozen synthetic model contract
 
@@ -43,7 +44,7 @@ under `models/weights/` (gitignored) and are never committed.
 
 | Model | Status | Source |
 | --- | --- | --- |
-| MeanVC 2 | Local official checkpoints downloaded and SHA-256 verified: `models/weights/meanvc2/meanvc2_120ms_40ms.safetensors` (70,839,448 B), `meanvc2_40ms_40ms.safetensors` (70,839,448 B), `vocos.pt` (33,223,674 B), `fastu2pp_80ms.pt` (246,292,087 B). Official 40 ms PyTorch runtime measured on 265K E-Core `[16,17]`, 1 thread: RTF 0.75–0.786 on 10 s audio with a zero speaker proxy; voice quality not validated; ONNX export / Rust integration pending. | HF <https://huggingface.co/ASLP-lab/MeanVC2> (Apache-2.0); paper <https://arxiv.org/abs/2606.09050>; demo <https://aslp-lab.github.io/MeanVC2/>; repo <https://github.com/ASLP-lab/MeanVC2> |
+| MeanVC 2 | Local official checkpoints downloaded and SHA-256 verified: `models/weights/meanvc2/meanvc2_120ms_40ms.safetensors` (70,839,448 B), `meanvc2_40ms_40ms.safetensors` (70,839,448 B), `vocos.pt` (33,223,674 B), `fastu2pp_80ms.pt` (246,292,087 B). Official 40 ms PyTorch runtime measured on 265K E-Core `[16,17]`, 1 thread: RTF 0.75–0.786 on 10 s audio with a zero speaker proxy; voice quality not validated. The 40 ms DiT decoder is exported to ONNX (opset 20, 421 nodes, max abs diff 2.6e-6, 4.0 ms/step on the same E-Core, no KV cache); Vocos remains TorchScript because `aten::complex` / `aten::istft` block export; Rust integration pending. | HF <https://huggingface.co/ASLP-lab/MeanVC2> (Apache-2.0); paper <https://arxiv.org/abs/2606.09050>; demo <https://aslp-lab.github.io/MeanVC2/>; repo <https://github.com/ASLP-lab/MeanVC2> |
 | LLVC | UNTESTED: upstream any-to-one distilled Waveformer; no local weight loaded. | Repo <https://github.com/KoeAI/LLVC>; paper <https://arxiv.org/abs/2311.00873> |
 
 ## Structured blocker: E-Core detection requires a locked-out Win32 feature
