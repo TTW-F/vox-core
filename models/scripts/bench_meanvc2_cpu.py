@@ -47,10 +47,10 @@ UPSTREAM: Dict[str, Dict[str, Any]] = {
         "demo": "https://aslp-lab.github.io/MeanVC2/",
         "v1_demo": "https://aslp-lab.github.io/MeanVC/",
         "weights_release_status": (
-            "The 2026-06 arXiv text states source code 'will be publicly released'; "
-            "as of the W1-C snapshot (2026-12-08) this lane observed no verified "
-            "released checkpoint or ONNX export. Confirm the GitHub/Hugging Face link "
-            "from the demo page before downloading anything."
+            "Official PyTorch checkpoints are publicly released on Hugging Face "
+            "ASLP-lab/MeanVC2 (Apache-2.0): meanvc2_120ms_40ms.safetensors, vocos.pt, "
+            "and fastu2pp_80ms.pt were downloaded on 2026-12-09 and SHA-256 verified. "
+            "ONNX export is still required before this ONNX-only bench can measure them."
         ),
         "expected_weight": "models/weights/meanvc2-int8.onnx",
         "export_and_quantize_procedure": [

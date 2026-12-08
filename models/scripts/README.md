@@ -38,11 +38,11 @@ Outputs land in `bench/reports/` (gitignored): the synthetic `.onnx`, its contra
 sidecar JSON, the bench JSON/Markdown, and raw Rust/Python logs. Weight files belong
 under `models/weights/` (gitignored) and are never committed.
 
-## Upstream status (W1-C snapshot 2026-12-08)
+## Upstream status (updated 2026-12-09)
 
 | Model | Status | Source |
 | --- | --- | --- |
-| MeanVC 2 | UNTESTED: released checkpoint / ONNX export not verified in this lane. | Paper <https://arxiv.org/abs/2606.09050>; demo <https://aslp-lab.github.io/MeanVC2/>; MeanVC v1 demo <https://aslp-lab.github.io/MeanVC/> |
+| MeanVC 2 | Local official checkpoints downloaded and SHA-256 verified: `models/weights/meanvc2/meanvc2_120ms_40ms.safetensors` (70,839,448 B), `vocos.pt` (33,223,674 B), `fastu2pp_80ms.pt` (246,292,087 B). ONNX export / Rust integration pending; no benchmark number has been produced for the official checkpoint yet. | HF <https://huggingface.co/ASLP-lab/MeanVC2> (Apache-2.0); paper <https://arxiv.org/abs/2606.09050>; demo <https://aslp-lab.github.io/MeanVC2/>; repo <https://github.com/ASLP-lab/MeanVC2> |
 | LLVC | UNTESTED: upstream any-to-one distilled Waveformer; no local weight loaded. | Repo <https://github.com/KoeAI/LLVC>; paper <https://arxiv.org/abs/2311.00873> |
 
 ## Structured blocker: E-Core detection requires a locked-out Win32 feature
