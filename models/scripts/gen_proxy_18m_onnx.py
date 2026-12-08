@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """Generate an ~18M-parameter streaming ONNX proxy for the W1-INT HIL report.
 
-This is *not* MeanVC 2 and *not* the real LLVC graph. MeanVC 2 weights are not
-public yet (`BLOCKED_UPSTREAM`); this proxy exists only to put a real
-parameter-count / compute anchor on the 265K E-Core for Wave 2 capacity planning.
+This is *not* MeanVC 2 and *not* the real LLVC graph. The official MeanVC 2
+checkpoints are now public on Hugging Face (`ASLP-lab/MeanVC2`); this proxy
+remains only as a calibrated 18M-parameter CPU compute anchor for Wave 2
+capacity planning, because the official PyTorch checkpoint has not yet been
+exported to ONNX.
 
 Graph (I/O contract identical to `gen_synthetic_stream_onnx.py`):
     audio     [1, 640]  f32
