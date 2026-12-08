@@ -12,7 +12,11 @@ $script:CheckIndex = 0
 function Write-Section([string]$Title) {
     $script:CheckIndex = $script:CheckIndex + 1
     Write-Host ''
-    Write-Host ("=== Check {0}/6: {1} ===" -f $script:CheckIndex, $Title) -ForegroundColor Cyan
+    Write-Host ("=== Check {0}/7: {1} ===" -f $script:CheckIndex, $Title) -ForegroundColor Cyan
+}
+
+function Write-Skip([string]$Message) {
+    Write-Host ("  [SKIP] " + $Message) -ForegroundColor Yellow
 }
 
 function Write-Pass([string]$Message) {
@@ -48,10 +52,14 @@ Write-Section 'Governance documents present and non-trivial (> 50 bytes)'
 $governance = @(
     'AGENTS.md',
     'MASTER_TASK_BOARD.md',
+    'README.md',
     'docs/ENV_BASELINE.md',
     'docs/ARCHITECTURE.md',
     'docs/INVARIANTS.md',
-    'docs/GATES.md'
+    'docs/GATES.md',
+    'docs/UI_DESIGN.md',
+    'docs/CONTRACTS.md',
+    'docs/ADR.md'
 )
 
 foreach ($rel in $governance) {
@@ -244,6 +252,132 @@ else {
 }
 
 # ---------------------------------------------------------------------------
+# Check 7: Wave 2 desktop UI — banned libraries, Radix primitives, no-GPU config.
+# Auto-activates once apps/desktop-ui/package.json exists; otherwise [SKIP].
+# ---------------------------------------------------------------------------
+Write-Section 'Wave 2 desktop UI primitives, banned libraries, and no-GPU config'
+
+$uiRoot = Join-Path $script:GateRoot 'apps/desktop-ui'
+$uiPackage = Join-Path $uiRoot 'package.json'
+
+if (-not (Test-Path -LiteralPath $uiPackage -PathType Leaf)) {
+    Write-Skip 'Wave 2 UI not initialized yet (apps/desktop-ui/package.json not found)'
+}
+else {
+    $pkg = $null
+    try {
+        $pkg = Get-Content -LiteralPath $uiPackage -Raw -ErrorAction Stop | ConvertFrom-Json
+    }
+    catch {
+        Write-Fail ("package.json is not valid JSON: " + $_.Exception.Message)
+    }
+
+    if ($null -ne $pkg) {
+        $declared = @{}
+        foreach ($section in @('dependencies', 'devDependencies', 'peerDependencies')) {
+            $block = $pkg.$section
+            if ($null -ne $block) {
+                foreach ($prop in $block.PSObject.Properties) {
+                    $declared[$prop.Name] = $true
+                }
+            }
+        }
+
+        $bannedPrefixes = @(
+            'antd', '@mui/', '@chakra-ui/', '@mantine/', 'bootstrap', 'daisyui',
+            'element-', 'framer-motion', 'gsap', 'lottie-web', 'three', '@react-spring/'
+        )
+        $bannedHits = 0
+        foreach ($name in ($declared.Keys | Sort-Object)) {
+            foreach ($prefix in $bannedPrefixes) {
+                if ($name -like ($prefix + '*')) {
+                    Write-Fail ("banned frontend dependency: " + $name)
+                    $bannedHits = $bannedHits + 1
+                }
+            }
+        }
+        if ($bannedHits -eq 0) {
+            Write-Pass 'no banned frontend library declared'
+        }
+
+        $requiredRadix = @(
+            '@radix-ui/react-tabs',
+            '@radix-ui/react-switch',
+            '@radix-ui/react-slider',
+            '@radix-ui/react-select',
+            '@radix-ui/react-dialog'
+        )
+        $missing = 0
+        foreach ($radix in $requiredRadix) {
+            if (-not $declared.ContainsKey($radix)) {
+                Write-Fail ("required Radix primitive missing from package.json: " + $radix)
+                $missing = $missing + 1
+            }
+        }
+        if ($missing -eq 0) {
+            Write-Pass 'all required Radix primitives declared'
+        }
+    }
+
+    $uiSrc = Join-Path $uiRoot 'src'
+    $uiFiles = @()
+    if (Test-Path -LiteralPath $uiSrc) {
+        $found = Get-ChildItem -LiteralPath $uiSrc -Recurse -File -ErrorAction SilentlyContinue | Where-Object {
+            ($_.Extension -eq '.ts') -or ($_.Extension -eq '.tsx')
+        }
+        if ($null -ne $found) {
+            $uiFiles = @($found)
+        }
+    }
+
+    $uiPatterns = @(
+        @{ Name = '<select'; Pattern = '<select' },
+        @{ Name = 'type="range"'; Pattern = 'type="range"' },
+        @{ Name = 'window.confirm'; Pattern = 'window\.confirm' },
+        @{ Name = 'window.alert'; Pattern = 'window\.alert' },
+        @{ Name = 'backdrop-blur'; Pattern = 'backdrop-blur' },
+        @{ Name = 'backdrop-filter'; Pattern = 'backdrop-filter' },
+        @{ Name = 'dark:'; Pattern = 'dark:' }
+    )
+    $uiHits = 0
+    foreach ($file in $uiFiles) {
+        $lines = @(Get-Content -LiteralPath $file.FullName -ErrorAction SilentlyContinue)
+        for ($i = 0; $i -lt $lines.Count; $i++) {
+            foreach ($rule in $uiPatterns) {
+                if ($lines[$i] -match $rule.Pattern) {
+                    Write-Fail ("UI violation: " + $file.FullName + ":" + ($i + 1) + " -> " + $rule.Name)
+                    $uiHits = $uiHits + 1
+                }
+            }
+        }
+    }
+    if ($uiHits -eq 0) {
+        Write-Pass ("no banned UI pattern in " + $uiFiles.Count + " source file(s)")
+    }
+
+    $tauriRoot = Join-Path $uiRoot 'src-tauri'
+    $gpuConfig = $null
+    if (Test-Path -LiteralPath $tauriRoot) {
+        $tauriFiles = @(Get-ChildItem -LiteralPath $tauriRoot -Recurse -File -ErrorAction SilentlyContinue | Where-Object {
+            @('.json', '.toml', '.rs', '.ts', '.js', '.txt', '.conf') -contains $_.Extension
+        })
+        foreach ($tf in $tauriFiles) {
+            $text = Get-Content -LiteralPath $tf.FullName -Raw -ErrorAction SilentlyContinue
+            if (($null -ne $text) -and $text.Contains('--disable-gpu')) {
+                $gpuConfig = $tf.FullName
+                break
+            }
+        }
+    }
+    if ($null -ne $gpuConfig) {
+        Write-Pass ("no-GPU WebView2 flag configured: " + $gpuConfig)
+    }
+    else {
+        Write-Fail 'apps/desktop-ui/src-tauri/ does not configure --disable-gpu'
+    }
+}
+
+# ---------------------------------------------------------------------------
 # Verdict.
 # ---------------------------------------------------------------------------
 Write-Host ''
@@ -252,5 +386,5 @@ if ($script:FailureCount -gt 0) {
     exit 1
 }
 
-Write-Host ("GATE PASSED: " + $script:CheckIndex + "/6 checks green; " + $script:PassCount + " assertion(s) passed.") -ForegroundColor Green
+Write-Host ("GATE PASSED: " + $script:CheckIndex + "/7 checks green; " + $script:PassCount + " assertion(s) passed.") -ForegroundColor Green
 exit 0

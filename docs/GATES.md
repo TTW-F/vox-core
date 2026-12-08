@@ -15,12 +15,13 @@ powershell -ExecutionPolicy Bypass -File scripts\gate.ps1
 
 | # | 检查项 | 规则 | 失败输出 |
 | --- | --- | --- | --- |
-| 1 | 治理文件存在性 | `AGENTS.md`、`MASTER_TASK_BOARD.md`、`docs/ENV_BASELINE.md`、`docs/ARCHITECTURE.md`、`docs/INVARIANTS.md`、`docs/GATES.md` 必须存在且字节数 `> 50` | 缺失文件路径 / 实际字节数 |
+| 1 | 治理文件存在性（10 份权威文档） | `AGENTS.md`、`MASTER_TASK_BOARD.md`、`README.md`、`docs/ENV_BASELINE.md`、`docs/ARCHITECTURE.md`、`docs/INVARIANTS.md`、`docs/GATES.md`、`docs/UI_DESIGN.md`、`docs/CONTRACTS.md`、`docs/ADR.md` 必须存在且字节数 `> 50` | 缺失文件路径 / 实际字节数 |
 | 2 | 单文件 450 行上限 | 遍历 `crates/`、`apps/`、`bench/` 下所有 `.rs`、`.ts`、`.tsx`；排除 `target/`、`node_modules/`；任一行数 `> 450` 即失败 | 文件名 + 实际行数 |
 | 3 | 运行时边界 | `crates/`、`apps/` 下出现任何 `.py` 即失败（Python 只允许在 `models/scripts/`） | 违规 `.py` 路径 |
 | 4 | 实时热路径静态扫描 | 所有含 `// @rt-hot-path` 的 `.rs` 文件，仅扫描 `#[cfg(test)]` 之前的区域；命中下列模式即失败 | 文件:行号 + 命中模式 + 原文 |
 | 5 | 格式与严苛静态检查 | `cargo fmt --all -- --check`；`cargo clippy --workspace --all-targets -- -D warnings` | 命令原始输出 + 退出码 |
 | 6 | Workspace 全量测试 | `cargo test --workspace` | 测试原始输出 + 失败用例 |
+| 7 | Wave 2 前端原语与无 GPU 扫描 | 见 1.1 节；`apps/desktop-ui/package.json` 不存在时 `[SKIP]`，存在即硬拦截 | 依赖名 / 文件:行号 / 缺失项 |
 
 ### 检查 4 的违禁模式（12 条，逐条精确匹配）
 
@@ -35,6 +36,19 @@ powershell -ExecutionPolicy Bypass -File scripts\gate.ps1
 - `Cargo.toml` 的 `[workspace.lints.clippy]` 强制 `unwrap_used`、`expect_used`、`panic`、`todo`、`unimplemented`、`dbg_macro` 为 `deny`。
 - `clippy.toml` 仅对测试代码豁免 `unwrap`/`expect`（`allow-unwrap-in-tests`、`allow-expect-in-tests`）。
 - 任何 `#![allow(...)]`、放宽 lints、修改本脚本阈值的提交视为作弊，整单作废。
+
+### 1.1 检查 7：Wave 2 前端 Radix 原语与无 GPU 视觉门禁
+
+**自动激活条件**：`apps/desktop-ui/package.json` 存在即启用；不存在时输出 `[SKIP] Wave 2 UI not initialized yet`，不参与失败判定。
+
+| 子项 | 规则 |
+| --- | --- |
+| 依赖黑名单 | `package.json` 的 `dependencies` / `devDependencies` / `peerDependencies` 中出现 `antd`、`@mui/`、`@chakra-ui/`、`@mantine/`、`bootstrap`、`daisyui`、`element-`、`framer-motion`、`gsap`、`lottie-web`、`three`、`@react-spring/` 任一即失败 |
+| 源码违禁 | 扫描 `apps/desktop-ui/src/**/*.ts,*.tsx`：出现 `<select`、`type="range"`、`window.confirm`、`window.alert`、`backdrop-blur`、`backdrop-filter`、`dark:` 任一即失败并报文件:行号 |
+| Radix 原语存在性 | `package.json` 必须声明 `@radix-ui/react-tabs`、`@radix-ui/react-switch`、`@radix-ui/react-slider`、`@radix-ui/react-select`、`@radix-ui/react-dialog` |
+| 无 GPU 配置 | `apps/desktop-ui/src-tauri/` 下必须显式出现 `--disable-gpu` 配置（缺失即失败） |
+
+设计依据见 `docs/UI_DESIGN.md`，决策记录见 `docs/ADR.md` ADR-007。
 
 ## 2. 动态性能回归门禁（M1–M4）
 

@@ -17,9 +17,11 @@
 1. `AGENTS.md`（本文件）
 2. `MASTER_TASK_BOARD.md`（当前波次与批次状态）
 3. `docs/INVARIANTS.md`（不可违背的工程铁律）
-4. 本批次的 TASK SHEET，特别是其中的 `WRITE_ALLOWLIST`
+4. `docs/CONTRACTS.md`（本波次冻结契约索引）
+5. `docs/UI_DESIGN.md`（前端设计系统与 Radix 原语约束）
+6. 本批次的 TASK SHEET，特别是其中的 `WRITE_ALLOWLIST`
 
-涉及具体模块时，再读 `docs/ARCHITECTURE.md` 与 `docs/GATES.md`。
+涉及具体模块时，再读 `docs/ARCHITECTURE.md`、`docs/GATES.md` 与 `docs/ADR.md`。
 
 ## 3. 波次制（Wave 三拍）
 
