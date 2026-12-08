@@ -3,13 +3,10 @@
 //! and the preallocated 40 ms pre-roll ring buffer that prevents word-start
 //! clipping.
 
-use crate::contract::{VadState, DSP_FRAME_SAMPLES};
+use crate::{VadState, DSP_FRAME_SAMPLES, PREROLL_FRAMES_48K};
 
-/// Pre-roll window: 40 ms at 48 kHz = 1920 samples.
-pub const PREROLL_SAMPLES: usize = 1920;
-
-/// Speech is reported when RNNoise probability clears this threshold.
-const SPEECH_PROB_THRESHOLD: f32 = 0.5;
+/// Pre-roll window: 40 ms at 48 kHz = 4 frames × 480 samples.
+pub const PREROLL_SAMPLES: usize = PREROLL_FRAMES_48K * DSP_FRAME_SAMPLES;
 
 /// Energy floor below which quiet noise cannot trigger speech on its own.
 const ENERGY_THRESHOLD: f32 = 0.012;
@@ -41,6 +38,7 @@ pub struct VadGate {
     state: VadState,
     silence_frames: u32,
     hangover_frames: u32,
+    prob_threshold: f32,
 }
 
 impl VadGate {
@@ -56,7 +54,13 @@ impl VadGate {
             state: VadState::Silence,
             silence_frames: 0,
             hangover_frames: 20,
+            prob_threshold: 0.45,
         }
+    }
+
+    /// Updates the RNNoise speech-probability threshold from the config.
+    pub fn set_prob_threshold(&mut self, threshold: f32) {
+        self.prob_threshold = threshold.clamp(0.0, 1.0);
     }
 
     /// Updates the hangover length from the runtime configuration.
@@ -88,7 +92,7 @@ impl VadGate {
         }
 
         let energy = frame_rms(frame);
-        let active = speech_prob >= SPEECH_PROB_THRESHOLD || energy >= ENERGY_THRESHOLD;
+        let active = speech_prob >= self.prob_threshold || energy >= ENERGY_THRESHOLD;
         let mut onset = false;
         let mut sleeping = false;
 
@@ -204,7 +208,7 @@ fn frame_rms(frame: &[f32; DSP_FRAME_SAMPLES]) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::{VadGate, PREROLL_SAMPLES};
-    use crate::contract::{VadState, DSP_FRAME_SAMPLES};
+    use crate::{VadState, DSP_FRAME_SAMPLES};
 
     fn silent_frame() -> [f32; DSP_FRAME_SAMPLES] {
         [0.0; DSP_FRAME_SAMPLES]

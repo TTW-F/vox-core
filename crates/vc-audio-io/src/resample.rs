@@ -75,7 +75,6 @@ impl MonoConverter {
     }
 
     /// `true` when the converter is a passthrough at the internal rate.
-    #[cfg(test)]
     pub(crate) fn is_passthrough(&self) -> bool {
         matches!(self, Self::Passthrough { .. })
     }
@@ -143,6 +142,7 @@ impl MonoConverter {
 
     /// Move buffered destination frames into `out`; returns the count moved.
     pub(crate) fn pull(&mut self, out: &mut Vec<f32>) -> usize {
+        out.clear();
         match self {
             Self::Passthrough { out_acc } => {
                 let count = out_acc.len();

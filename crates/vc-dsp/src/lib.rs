@@ -9,7 +9,6 @@
 
 mod construct;
 
-pub mod contract;
 pub mod denoise;
 pub mod effects;
 pub mod error;
@@ -21,11 +20,13 @@ pub mod sola;
 pub mod vad_gate;
 
 pub use construct::build_pipeline;
-pub use contract::{
-    DspConfig, DspTelemetry, VadState, DSP_FRAME_SAMPLES, INFER_CHUNK_SAMPLES, INFER_SAMPLE_RATE,
-    INTERNAL_SAMPLE_RATE,
-};
 pub use error::DspError;
 pub use framer::FrameAssembler;
 pub use pipeline::DspPipeline;
 pub use resample::RateConverter;
+pub use vc_protocol::audio::{
+    DSP_FRAME_SAMPLES, INFER_CHUNK_SAMPLES, INFER_SAMPLE_RATE, INTERNAL_SAMPLE_RATE,
+    PREROLL_FRAMES_48K, RB_CAP_TO_DSP_SAMPLES, RB_DSP_TO_INFER_SAMPLES, RB_INFER_TO_OUT_SAMPLES,
+    RB_MONITOR_SAMPLES, SOLA_MAX_LAG_SAMPLES_16K, SOLA_OVERLAP_SAMPLES_16K,
+};
+pub use vc_protocol::dsp::{DspConfig, DspTelemetry, VadState};

@@ -7,8 +7,8 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+vc-protocol = { path = "../vc-protocol" }
 thiserror.workspace = true
-rtrb.workspace = true
 nnnoiseless.workspace = true
 rubato.workspace = true
 

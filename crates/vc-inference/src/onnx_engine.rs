@@ -183,21 +183,8 @@ impl OnnxStreamingConverter {
     }
 }
 
-impl VoiceConverter for OnnxStreamingConverter {
-    fn chunk_samples(&self) -> usize {
-        INFER_CHUNK_SAMPLES
-    }
-
-    fn sample_rate(&self) -> u32 {
-        INFER_SAMPLE_RATE
-    }
-
-    fn reset_state(&mut self) {
-        self.state_in.fill(0.0);
-        self.state_out.fill(0.0);
-    }
-
-    fn set_speaker_embedding(&mut self, embedding: &[f32]) -> Result<(), InferenceError> {
+impl OnnxStreamingConverter {
+    fn set_speaker_embedding_inner(&mut self, embedding: &[f32]) -> Result<(), InferenceError> {
         if embedding.len() != EMBEDDING_DIM {
             return Err(InferenceError::InvalidInput(
                 "speaker embedding width must be 64",
@@ -207,7 +194,11 @@ impl VoiceConverter for OnnxStreamingConverter {
         Ok(())
     }
 
-    fn process_chunk(&mut self, input: &[f32], output: &mut [f32]) -> Result<(), InferenceError> {
+    fn process_chunk_inner(
+        &mut self,
+        input: &[f32],
+        output: &mut [f32],
+    ) -> Result<(), InferenceError> {
         if input.len() != INFER_CHUNK_SAMPLES || output.len() != INFER_CHUNK_SAMPLES {
             return Err(InferenceError::InvalidInput(
                 "converter expects one 640-sample chunk on both sides",
@@ -253,6 +244,31 @@ impl VoiceConverter for OnnxStreamingConverter {
         self.sum_ms += ms;
         self.max_ms = self.max_ms.max(ms as f32);
         Ok(())
+    }
+}
+
+impl VoiceConverter for OnnxStreamingConverter {
+    fn chunk_samples(&self) -> usize {
+        INFER_CHUNK_SAMPLES
+    }
+
+    fn sample_rate(&self) -> u32 {
+        INFER_SAMPLE_RATE
+    }
+
+    fn reset_state(&mut self) {
+        self.state_in.fill(0.0);
+        self.state_out.fill(0.0);
+    }
+
+    fn set_speaker_embedding(&mut self, embedding: &[f32]) -> Result<(), String> {
+        self.set_speaker_embedding_inner(embedding)
+            .map_err(|error| error.to_string())
+    }
+
+    fn process_chunk(&mut self, input: &[f32], output: &mut [f32]) -> Result<(), String> {
+        self.process_chunk_inner(input, output)
+            .map_err(|error| error.to_string())
     }
 }
 

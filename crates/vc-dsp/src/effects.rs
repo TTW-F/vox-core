@@ -3,8 +3,8 @@
 //! clipping, and the hard limiter. All filter state is preallocated; the
 //! coefficient calculation lives in the unmarked [`crate::construct`] module.
 
-use crate::contract::{DspConfig, DSP_FRAME_SAMPLES};
 use crate::rt_guard::RtGainRamp;
+use crate::{DspConfig, DSP_FRAME_SAMPLES};
 
 /// Hard limiter ceiling applied to every output sample.
 pub const LIMIT: f32 = 0.98;
@@ -130,7 +130,7 @@ fn soft_clip(x: f32) -> f32 {
 mod tests {
     use super::{db_to_linear, LIMIT};
     use crate::construct::build_pipeline_effects;
-    use crate::contract::{DspConfig, DSP_FRAME_SAMPLES};
+    use crate::{DspConfig, DSP_FRAME_SAMPLES};
 
     fn tone(level: f32) -> [f32; DSP_FRAME_SAMPLES] {
         [level; DSP_FRAME_SAMPLES]

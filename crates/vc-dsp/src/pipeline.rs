@@ -6,12 +6,12 @@
 
 use std::time::Instant;
 
-use crate::contract::{DspConfig, DspTelemetry, DSP_FRAME_SAMPLES};
 use crate::denoise::DenoiseStage;
 use crate::effects::Effects;
 use crate::resample::RateConverter;
 use crate::sola::SolaSeam;
 use crate::vad_gate::{VadGate, PREROLL_SAMPLES};
+use crate::{DspConfig, DspTelemetry, DSP_FRAME_SAMPLES};
 
 /// Owns every preallocated DSP stage and the frame/telemetry counters.
 pub struct DspPipeline {
@@ -53,6 +53,7 @@ impl DspPipeline {
     ) -> DspTelemetry {
         let start = Instant::now();
         self.gate.set_hangover_ms(cfg.vad_hangover_ms);
+        self.gate.set_prob_threshold(cfg.vad_prob_threshold);
 
         let speech_prob = if cfg.denoise_enabled {
             self.denoise.process(input, output)
@@ -76,7 +77,9 @@ impl DspPipeline {
 
         DspTelemetry {
             rms_level: rms,
+            vad_probability: speech_prob,
             vad_state: gate.state,
+            ai_sleeping: gate.sleeping,
             frames_processed: self.frames,
             last_frame_us: self.last_us,
         }
@@ -102,7 +105,7 @@ impl DspPipeline {
 mod tests {
     use super::*;
     use crate::construct::build_pipeline;
-    use crate::contract::DspConfig;
+    use crate::DspConfig;
 
     fn synthetic(frame_idx: usize, sample_idx: usize) -> f32 {
         let t = (frame_idx * DSP_FRAME_SAMPLES + sample_idx) as f32 / 48_000.0;
@@ -141,7 +144,7 @@ mod tests {
 
         // First frames are silence: gate should report Silence and sleep.
         let telemetry = pipeline.process_frame(&input, &mut output, &cfg);
-        assert_eq!(telemetry.vad_state, crate::contract::VadState::Silence);
+        assert_eq!(telemetry.vad_state, crate::VadState::Silence);
         assert!(pipeline.is_sleeping());
     }
 

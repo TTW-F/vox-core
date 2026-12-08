@@ -5,8 +5,8 @@
 //! constructed state is then reused per frame without any further allocation,
 //! and the wrapper exposes fixed-size stack buffers only.
 
-use crate::contract::{DSP_FRAME_SAMPLES, INFER_SAMPLE_RATE, INTERNAL_SAMPLE_RATE};
 use crate::error::DspError;
+use crate::{DSP_FRAME_SAMPLES, INFER_SAMPLE_RATE, INTERNAL_SAMPLE_RATE};
 use rubato::audioadapter_buffers::direct::SequentialSlice;
 use rubato::{Fft, FixedSync, Resampler};
 
@@ -88,7 +88,7 @@ impl RateConverter {
 #[cfg(test)]
 mod tests {
     use super::{RateConverter, DOWN_FRAME_SAMPLES};
-    use crate::contract::DSP_FRAME_SAMPLES;
+    use crate::DSP_FRAME_SAMPLES;
 
     #[test]
     fn roundtrip_preserves_frame_length() {

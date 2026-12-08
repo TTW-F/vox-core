@@ -6,14 +6,23 @@
 
 ## 1. 静态与编译机械门禁（`scripts/gate.ps1`，每次提交必跑）
 
-任意分支提交前必须执行 `powershell -ExecutionPolicy Bypass -File scripts/gate.ps1`，**6/6 全绿且退出码为 `0`**：
+任意分支提交前必须执行 `powershell -ExecutionPolicy Bypass -File scripts/gate.ps1`，**7/7 全绿且退出码为 `0`**：
 
-1. **治理与架构文档完整性**：`AGENTS.md`、`MASTER_TASK_BOARD.md`、`docs/ENV_BASELINE.md`、`docs/PRD.md`、`docs/ARCHITECTURE.md`、`docs/CONTRACTS.md`、`docs/INVARIANTS.md`、`docs/ADR.md`、`docs/GATES.md` 全部存在且非空。
+1. **治理与架构文档完整性**：`AGENTS.md`、`MASTER_TASK_BOARD.md`、`README.md`、`docs/ENV_BASELINE.md`、`docs/PRD.md`、`docs/ARCHITECTURE.md`、`docs/CONTRACTS.md`、`docs/INVARIANTS.md`、`docs/ADR.md`、`docs/GATES.md`、`docs/UI_DESIGN.md` 全部存在且非空。
 2. **源码体积上限**：`crates/`、`apps/`、`bench/` 下所有 `.rs`、`.ts`、`.tsx` 文件严格 <= 450 行。
 3. **运行时语言边界**：`crates/` 与 `apps/` 下零 `.py` 文件。
 4. **实时热路径静态扫描**：所有带 `// @rt-hot-path` 标记的 `.rs` 文件（`#[cfg(test)]` 之前），严禁出现 `Mutex`、`RwLock`、`println!`、`eprintln!`、`dbg!`、`format!`、`Vec::new`、`vec![`、`Box::new`、`String::from`、`.to_string()`。
 5. **Rust 严格规范**：`cargo fmt --all -- --check` + `cargo clippy --workspace --all-targets -- -D warnings`（叠加根 `Cargo.toml` 禁止生产代码 `unwrap`/`expect`/`panic`）。
 6. **全量单元测试**：`cargo test --workspace` 100% 通过，回执须严格引用终端真实用例计数。
+
+### 1.1 Wave 2 前端门禁（Check 7，永久保留）
+
+Check 7 在 `apps/desktop-ui/package.json` 存在时自动激活；不存在时输出 `[SKIP]`，但检查项本身不得删除或弱化。四项规则与 `scripts/gate.ps1` 现行实现保持一致：
+
+1. **依赖黑名单**：`antd`、`@mui/*`、`@chakra-ui/*`、`@mantine/*`、`bootstrap`、`daisyui`、`element-*`、`framer-motion`、`gsap`、`lottie-web`、`three`、`@react-spring/*` 一律禁止声明。
+2. **源码违禁形态**：`src/**/*.ts`、`src/**/*.tsx` 中禁止出现 `<select`、`type="range"`、`window.confirm`、`window.alert`、`backdrop-blur`、`backdrop-filter`、`dark:`。
+3. **Radix 原语强制存在**：`@radix-ui/react-tabs`、`@radix-ui/react-switch`、`@radix-ui/react-slider`、`@radix-ui/react-select`、`@radix-ui/react-dialog` 必须全部声明。
+4. **禁用前端 GPU 加速**：`apps/desktop-ui/src-tauri/` 必须显式配置 `--disable-gpu`，防止 WebView2 抢占独显上下文。
 
 ---
 
@@ -50,7 +59,7 @@
 
 - **Wave 1 封箱标准 (`W1-INT`)**：
   1. `W1-A / W1-B / W1-C` 全部合入 `main`，临时 worktree 全部清理干净。
-  2. `scripts/gate.ps1` 6/6 全绿；更新 `gate.ps1` Check 1 覆盖全部 9 份治理与架构文档。
+  2. `scripts/gate.ps1` 7/7 全绿；更新 `gate.ps1` Check 1 覆盖全部 11 份治理与架构文档。
   3. Release 实测通过：`bench-dsp` P99 <= 1.5ms、`bench-loopback` 裸管线 <= 35ms、`vc-inference` E-Core 亲和生效且 ORT 合成流式 200 块零报错、MeanVC 2 上游压测数据落盘并审计。
 - **Wave 2 封箱标准 (`W2-INT`)**：
   1. 完整 Tauri v2 浅色顶栏应用可运行，点击关闭退托盘后任务管理器确认 WebView2 进程消失且 `vc-engine.exe` 内存 <= 300MB。

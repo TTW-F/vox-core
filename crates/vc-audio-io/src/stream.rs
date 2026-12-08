@@ -8,15 +8,18 @@
 use crate::device;
 use crate::error::AudioIoError;
 use crate::resample::MonoConverter;
-use crate::rt_loop::{self, RtCounters};
-use crate::{AudioEndpointInfo, EndpointFlow, StreamMetrics};
+use crate::rt_loop::RtCounters;
+use crate::{AudioEndpointInfo, EndpointFlow, StreamMetrics, DSP_FRAME_SAMPLES};
 use std::ffi::c_void;
-use std::ptr::{null, null_mut};
+use std::ptr::null;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread::{self, JoinHandle};
 
 use rtrb::{Consumer, Producer, RingBuffer};
+
+mod tick;
+use tick::stream_tick;
 use windows::core::{Interface, PCWSTR};
 use windows::Win32::Foundation::{CloseHandle, HANDLE};
 use windows::Win32::Media::Audio::{
@@ -42,8 +45,10 @@ extern "system" {
     ) -> HANDLE;
 }
 
-/// Ring capacity: four 10 ms DSP frames; worker wake-up period in milliseconds.
-const QUEUE_CAPACITY: usize = 480 * 4;
+/// Capture ring capacity: 100 ms at 48 kHz, frozen by `docs/CONTRACTS.md`.
+const CAPTURE_QUEUE_CAPACITY: usize = crate::RB_CAP_TO_DSP_SAMPLES;
+/// Render ring capacity: 100 ms at 48 kHz, frozen by `docs/CONTRACTS.md`.
+const RENDER_QUEUE_CAPACITY: usize = crate::RB_INFER_TO_OUT_SAMPLES;
 const WAIT_PERIOD_MS: u32 = 200;
 
 /// Queue half owned by the streaming worker.
@@ -62,6 +67,7 @@ struct SharedSetup {
 struct Prepared {
     metrics: StreamMetrics,
     buffer_frames: u32,
+    period_frames: usize,
     channels: usize,
     client: IAudioClient,
     capture: Option<IAudioCaptureClient>,
@@ -109,16 +115,38 @@ impl StreamHandle {
         self.capture_rx.as_mut()
     }
 
+    /// Takes ownership of the capture consumer so a dedicated DSP thread can drain it.
+    pub fn take_capture_rx(&mut self) -> Option<Consumer<f32>> {
+        self.capture_rx.take()
+    }
+
     /// Render-side producer (present for render streams).
     pub fn render_tx(&mut self) -> Option<&mut Producer<f32>> {
         self.render_tx.as_mut()
+    }
+
+    /// Takes ownership of the render producer so a post-DSP thread can fill it.
+    pub fn take_render_tx(&mut self) -> Option<Producer<f32>> {
+        self.render_tx.take()
+    }
+
+    /// Clears stream xrun counters after an explicit warm-up window.
+    pub fn reset_counters(&self) {
+        self.counters.reset();
     }
 }
 
 /// Open a shared-mode event-driven stream for the given endpoint.
 pub fn open(endpoint: AudioEndpointInfo) -> Result<StreamHandle, AudioIoError> {
-    let (capture_producer, capture_consumer) = RingBuffer::<f32>::new(QUEUE_CAPACITY);
-    let (render_producer, render_consumer) = RingBuffer::<f32>::new(QUEUE_CAPACITY);
+    let (capture_producer, capture_consumer) = RingBuffer::<f32>::new(CAPTURE_QUEUE_CAPACITY);
+    let (mut render_producer, render_consumer) = RingBuffer::<f32>::new(RENDER_QUEUE_CAPACITY);
+    // Prime the render ring with one 10 ms silence frame so the WASAPI worker's
+    // first event does not count a startup underrun before the DSP thread is up.
+    if endpoint.flow == EndpointFlow::Render {
+        for _ in 0..DSP_FRAME_SAMPLES {
+            let _ = render_producer.push(0.0);
+        }
+    }
 
     let (half, capture_rx, render_tx) = match endpoint.flow {
         EndpointFlow::Capture | EndpointFlow::Loopback => (
@@ -266,7 +294,25 @@ fn setup(
         };
 
     let period_ms = if endpoint.flow == EndpointFlow::Loopback {
-        unsafe { client.Initialize(AUDCLNT_SHAREMODE_SHARED, flags, 0, 0, format_ptr, None)? };
+        // WASAPI loopback historically rejects IAudioClient3's low-latency
+        // initializer (0x88890021 on this platform). Probe a 10 ms shared-mode
+        // buffer explicitly; if the driver refuses, fall back to the default
+        // engine period and report the negotiated value unchanged.
+        let requested_100ns = 100_000i64; // 10 ms
+        if unsafe {
+            client.Initialize(
+                AUDCLNT_SHAREMODE_SHARED,
+                flags,
+                requested_100ns,
+                0,
+                format_ptr,
+                None,
+            )
+        }
+        .is_err()
+        {
+            unsafe { client.Initialize(AUDCLNT_SHAREMODE_SHARED, flags, 0, 0, format_ptr, None)? };
+        }
         let buffer_frames = unsafe { client.GetBufferSize()? };
         buffer_frames as f32 * 1000.0 / rate as f32
     } else {
@@ -305,6 +351,7 @@ fn setup(
 
     unsafe { client.SetEventHandle(event)? };
     let buffer_frames = unsafe { client.GetBufferSize()? };
+    let period_frames = (((period_ms * rate as f32) / 1000.0).round() as usize).max(1);
     unsafe { CoTaskMemFree(Some(format_ptr as *const c_void)) };
 
     let (capture, render) = match endpoint.flow {
@@ -343,6 +390,7 @@ fn setup(
     Ok(Prepared {
         metrics,
         buffer_frames,
+        period_frames,
         channels,
         client,
         capture,
@@ -369,76 +417,6 @@ fn stream_loop(mut prepared: Prepared, stop: &AtomicBool) {
     }
     let _ = unsafe { prepared.client.Stop() };
     let _ = unsafe { CloseHandle(prepared.event) };
-}
-
-fn stream_tick(prepared: &mut Prepared) -> Result<(), AudioIoError> {
-    if let Some(capture) = &prepared.capture {
-        loop {
-            let packet_frames = unsafe { capture.GetNextPacketSize()? };
-            if packet_frames == 0 {
-                break;
-            }
-            let mut data: *mut u8 = null_mut();
-            let mut frames = 0u32;
-            let mut flags = 0u32;
-            unsafe { capture.GetBuffer(&mut data, &mut frames, &mut flags, None, None)? };
-
-            let samples = frames as usize * prepared.channels;
-            // SAFETY: GetBuffer owns `frames * channels` f32 samples until ReleaseBuffer.
-            let packet = unsafe { std::slice::from_raw_parts(data as *const f32, samples) };
-            let used = rt_loop::mix_to_mono(packet, prepared.channels, &mut prepared.mono_scratch);
-            prepared
-                .converter
-                .push_source(&prepared.mono_scratch[..used])?;
-            let converted = prepared.converter.pull(&mut prepared.queue_buf);
-
-            if let WorkerHalf::Capture(producer) = &mut prepared.half {
-                rt_loop::push_mono(
-                    producer,
-                    &prepared.queue_buf[..converted],
-                    prepared.counters.as_ref(),
-                );
-            }
-            unsafe { capture.ReleaseBuffer(frames)? };
-        }
-    } else if let Some(render) = &prepared.render {
-        let padding = unsafe { prepared.client.GetCurrentPadding()? };
-        let frames = prepared.buffer_frames.saturating_sub(padding) as usize;
-        if frames == 0 {
-            return Ok(());
-        }
-
-        let needed = prepared.converter.source_frames_next();
-        let source_len = needed.min(prepared.render_src.len());
-        let gathered = if let WorkerHalf::Render(consumer) = &mut prepared.half {
-            rt_loop::pull_mono(consumer, &mut prepared.render_src[..source_len])
-        } else {
-            0
-        };
-        if gathered < needed {
-            prepared
-                .counters
-                .as_ref()
-                .add_underruns((needed - gathered) as u64);
-            for sample in &mut prepared.render_src[gathered..needed] {
-                *sample = 0.0;
-            }
-        }
-        prepared
-            .converter
-            .push_source(&prepared.render_src[..needed])?;
-        let converted = prepared.converter.pull(&mut prepared.queue_buf);
-
-        let out_samples = frames * prepared.channels;
-        let out_ptr = unsafe { render.GetBuffer(frames as u32)? };
-        // SAFETY: GetBuffer owns `frames` frames of interleaved f32 output.
-        let out = unsafe { std::slice::from_raw_parts_mut(out_ptr as *mut f32, out_samples) };
-        out.fill(0.0);
-        let mono_frames = converted.min(frames);
-        rt_loop::expand_mono(&prepared.queue_buf[..mono_frames], prepared.channels, out);
-        unsafe { render.ReleaseBuffer(frames as u32, 0)? };
-    }
-    Ok(())
 }
 
 #[cfg(test)]

@@ -6,7 +6,7 @@
 //! tail and the current frame's head. The overlap history is a preallocated
 //! stack array; no heap allocation, locking, or logging occurs per frame.
 
-use crate::contract::DSP_FRAME_SAMPLES;
+use crate::DSP_FRAME_SAMPLES;
 
 /// Overlap length in samples (2.5 ms at 48 kHz).
 pub const SEAM_SAMPLES: usize = 120;
@@ -53,7 +53,7 @@ impl Default for SolaSeam {
 #[cfg(test)]
 mod tests {
     use super::{SolaSeam, SEAM_SAMPLES};
-    use crate::contract::DSP_FRAME_SAMPLES;
+    use crate::DSP_FRAME_SAMPLES;
 
     #[test]
     fn first_frame_passes_through() {

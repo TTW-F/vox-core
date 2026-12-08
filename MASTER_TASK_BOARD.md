@@ -17,10 +17,11 @@
 | --- | --- | --- | --- | --- |
 | P0-00 | 环境探针 + 开发基座与机械门禁初始化 | P0 | DONE | commit `eb720a0`，gate 6/6 全绿 |
 | W1-00 | Wave 1 契约冻结、依赖锁死与 Worktree 预置 | Wave 1 | DONE | 仓库根 `D:\AAA-BianShen`；worktree 根 `D:\AAA-BianShen-wt\`；本批次按首席架构师 6 份定稿原样落盘，gate Check 1 覆盖 9 份权威文档，`vc-protocol` 按 `docs/CONTRACTS.md` §1–2 冻结 |
-| W1-A | WASAPI 低延迟音频 I/O 引擎 | Wave 1 Lane A | IN_PROGRESS | 分支 `w1/audio-io`，worktree `D:\AAA-BianShen-wt\w1-audio` |
-| W1-B | 零分配 DSP 链 + RNNoise + VAD 休眠防吞字 + SOLA | Wave 1 Lane B | IN_PROGRESS | 分支 `w1/dsp-core`，worktree `D:\AAA-BianShen-wt\w1-dsp` |
-| W1-C | ONNX 流式推理 + 265K E-Core 隔离 + MeanVC 2 压测 | Wave 1 Lane C | IN_PROGRESS | 分支 `w1/infer-core`，worktree `D:\AAA-BianShen-wt\w1-infer` |
-| W1-INT | Wave 1 合流、总装与真机压测封箱 | Wave 1 | BLOCKED_ON_W1_ABC | 三路分支全部交付后由架构师下发；现有 worktree 留有基于旧契约的预冻结提交（`f1014e5` / `5384e5b` / `25130cc`），合流前须按本版 `docs/CONTRACTS.md` 适配 |
+| W1-A | WASAPI 低延迟音频 I/O 引擎 | Wave 1 Lane A | DONE | 分支 `w1/audio-io`，commit `f1014e5`；已合入 `main`（merge `db28aee`） |
+| W1-B | 零分配 DSP 链 + RNNoise + VAD 休眠防吞字 + SOLA | Wave 1 Lane B | DONE | 分支 `w1/dsp-core`，commit `5384e5b`；已合入 `main`（merge `acaa003`） |
+| W1-C | ONNX 流式推理 + 265K E-Core 隔离 + MeanVC 2 压测 | Wave 1 Lane C | DONE | 分支 `w1/infer-core`，commit `25130cc`；已合入 `main`（merge `f67edd0`）；MeanVC 2 官方权重仍 `BLOCKED_UPSTREAM` |
+| W1-INT | Wave 1 合流、总装与真机压测封箱 | Wave 1 | DONE_WITH_KNOWN_LIMITATION | 本批次总装提交见 `git log -1`；gate 7/7（11/11 文档、Check 7 `[SKIP]`）；`bench-dsp` mean 35.46µs / P99 45µs / RTF 0.0035 PASS；`bench-infer` `heuristic=false`、`pinned=[16,17]`、EP=0、18M Proxy RTF 0.0403 PASS；`bench-loopback` RNNoise ON 下扬声器 net median 43.4ms、`render_underruns=23040`，未达 35ms/0 xrun 红线，已落盘为 HIL 已知限制；三类契约镜像已清零；Worktree 已清理 |
+| W2-00 | Wave 2 契约冻结（Named Pipe IPC / 热键 / 音色 Schema） | Wave 2 | READY_FOR_W2_00 | 待架构师下发；UI 脚手架 `apps/desktop-ui` 为未跟踪 WIP，不纳入 W1-INT 提交 |
 
 ## 3. 变更规则
 

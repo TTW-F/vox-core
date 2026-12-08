@@ -1,38 +1,67 @@
-//! `vc-engine` — headless real-time voice engine daemon (P0-00 skeleton).
+//! `vc-engine` command-line entry point.
 //!
-//! This batch only answers `--version`; audio capture, the named-pipe server
-//! and the inference host are wired in M1–M3.
+//! Subcommands:
+//! - `devices`: list active WASAPI capture / render endpoints.
+//! - `bench-dsp --seconds N`: full 48 kHz DSP chain throughput.
+//! - `bench-loopback [--device SUBSTR] [--pulses N]`: real pipeline + WASAPI loopback.
+//! - `bench-infer [--chunks N] [--proxy-onnx PATH]`: ORT CPU inference on E-Cores.
+
+mod bench_dsp;
+mod bench_infer;
+mod bench_loopback;
+mod bench_stats;
+mod devices;
+mod pipeline;
 
 use std::process::ExitCode;
 
-/// Version banner printed on `--version`.
-const VERSION_LINE: &str = concat!("vc-engine ", env!("CARGO_PKG_VERSION"));
-
 fn main() -> ExitCode {
-    match std::env::args().nth(1).as_deref() {
-        Some("--version") | Some("-V") => {
-            println!("{VERSION_LINE}");
+    let args: Vec<String> = std::env::args().collect();
+    let command = args.get(1).map(String::as_str).unwrap_or("help");
+
+    match command {
+        "devices" => {
+            devices::print_devices();
             ExitCode::SUCCESS
         }
-        Some(unknown) => {
-            eprintln!("vc-engine: unknown argument `{unknown}`");
-            eprintln!("usage: vc-engine [--version]");
-            ExitCode::from(2)
+        "bench-dsp" => {
+            let seconds = parse_u64(&args, "--seconds").unwrap_or(10);
+            ExitCode::from(bench_dsp::run(seconds) as u8)
         }
-        None => {
-            println!("{VERSION_LINE}");
+        "bench-loopback" => {
+            let device = parse_value(&args, "--device");
+            let pulses = parse_u64(&args, "--pulses").unwrap_or(20) as usize;
+            let ai_model = parse_value(&args, "--ai-model");
+            ExitCode::from(
+                bench_loopback::run(device.as_deref(), pulses, ai_model.as_deref()) as u8,
+            )
+        }
+        "bench-infer" => {
+            let chunks = parse_u64(&args, "--chunks").unwrap_or(200) as usize;
+            let proxy = parse_value(&args, "--proxy-onnx");
+            ExitCode::from(bench_infer::run(chunks, proxy.as_deref()) as u8)
+        }
+        _ => {
+            println!("vc-engine {}", env!("CARGO_PKG_VERSION"));
+            println!("usage:");
+            println!("  vc-engine devices");
+            println!("  vc-engine bench-dsp --seconds 10");
+            println!(
+                "  vc-engine bench-loopback [--device <substr>] [--pulses 20] [--ai-model <onnx>]"
+            );
+            println!("  vc-engine bench-infer [--chunks 200] [--proxy-onnx <path>]");
             ExitCode::SUCCESS
         }
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::VERSION_LINE;
+fn parse_value(args: &[String], flag: &str) -> Option<String> {
+    args.iter()
+        .position(|arg| arg == flag)
+        .and_then(|index| args.get(index + 1))
+        .cloned()
+}
 
-    #[test]
-    fn version_line_carries_binary_name_and_semver() {
-        assert!(VERSION_LINE.starts_with("vc-engine "));
-        assert!(VERSION_LINE.contains('.'));
-    }
+fn parse_u64(args: &[String], flag: &str) -> Option<u64> {
+    parse_value(args, flag).and_then(|value| value.parse().ok())
 }

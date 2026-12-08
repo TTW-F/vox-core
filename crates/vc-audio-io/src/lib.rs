@@ -4,10 +4,9 @@
 //! atomic counters and an SPSC ring; COM setup, resampler construction and all
 //! buffer allocation happen once at stream open time.
 //!
-//! The audio contract is mirrored locally in `contract.rs`: the Wave 1 lock
-//! forbids adding a crate dependency, and `vc-protocol` stays read-only here.
-
-mod contract;
+//! Contract types and constants are consumed directly from `vc-protocol`;
+//! W1-INT removed the temporary local mirror so the frozen protocol stays the
+//! single source of truth.
 
 pub mod device;
 pub mod error;
@@ -16,9 +15,9 @@ pub mod rt_guard;
 pub mod rt_loop;
 pub mod stream;
 
-pub use contract::{
-    AudioEndpointInfo, EndpointFlow, StreamMetrics, DSP_FRAME_SAMPLES, INFER_CHUNK_SAMPLES,
-    INFER_SAMPLE_RATE, INTERNAL_SAMPLE_RATE,
-};
 pub use error::AudioIoError;
 pub use rt_loop::RtCounters;
+pub use vc_protocol::audio::{
+    AudioEndpointInfo, EndpointFlow, StreamMetrics, DSP_FRAME_SAMPLES, INFER_CHUNK_SAMPLES,
+    INFER_SAMPLE_RATE, INTERNAL_SAMPLE_RATE, RB_CAP_TO_DSP_SAMPLES, RB_INFER_TO_OUT_SAMPLES,
+};

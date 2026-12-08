@@ -38,17 +38,17 @@ impl VoiceConverter for BypassConverter {
         // Bypass keeps no streaming state; nothing to clear.
     }
 
-    fn set_speaker_embedding(&mut self, _embedding: &[f32]) -> Result<(), InferenceError> {
+    fn set_speaker_embedding(&mut self, _embedding: &[f32]) -> Result<(), String> {
         // Embeddings are ignored on the bypass path.
         Ok(())
     }
 
-    fn process_chunk(&mut self, input: &[f32], output: &mut [f32]) -> Result<(), InferenceError> {
+    fn process_chunk(&mut self, input: &[f32], output: &mut [f32]) -> Result<(), String> {
         let n = input.len().min(output.len());
         if n != INFER_CHUNK_SAMPLES {
-            return Err(InferenceError::InvalidInput(
-                "bypass expects one 640-sample chunk",
-            ));
+            return Err(
+                InferenceError::InvalidInput("bypass expects one 640-sample chunk").to_string(),
+            );
         }
         output[..n].copy_from_slice(&input[..n]);
         self.chunks = self.chunks.saturating_add(1);

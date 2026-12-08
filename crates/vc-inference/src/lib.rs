@@ -1,12 +1,9 @@
 //! W1-C inference lane: ONNX Runtime streaming engine, CPU affinity isolation,
 //! and the shared converter contract.
 //!
-//! The frozen protocol trait lives in `vc-protocol::inference::VoiceConverter`;
-//! this crate cannot take a path dependency on `vc-protocol` without rewriting
-//! the locked `Cargo.lock` (forbidden in Wave 1), so [`VoiceConverter`] here is a
-//! byte-for-byte mirror of that five-method contract, with the error type narrowed
-//! to [`InferenceError`] instead of `String`. Integration wiring to the protocol
-//! trait happens in W1-INT.
+//! The frozen protocol trait lives in `vc_protocol::inference::VoiceConverter`
+//! and the chunk constants live in `vc_protocol::audio`; W1-INT wired the path
+//! dependency and removed the temporary local mirrors.
 //!
 //! ## Invariant recap
 //!
@@ -15,7 +12,6 @@
 //! - Session, buffers and embeddings are constructed once, outside any real-time
 //!   callback. The allocation-free hot-path reference shape lives in
 //!   `vc-audio-io` / `vc-dsp`; this lane only owns initialization and inference.
-//! - No workspace or third-party dependency was added in this wave.
 
 pub mod affinity;
 pub mod bypass;
@@ -26,31 +22,13 @@ pub use affinity::AffinityDiagnostics;
 pub use bypass::BypassConverter;
 pub use error::InferenceError;
 pub use onnx_engine::{ConverterOptions, InferenceStats, OnnxStreamingConverter};
+pub use vc_protocol::audio::{INFER_CHUNK_SAMPLES, INFER_SAMPLE_RATE};
+pub use vc_protocol::inference::VoiceConverter;
 
-/// Model inference rate, mirroring `vc-protocol::audio::INFER_SAMPLE_RATE`.
-pub const INFER_SAMPLE_RATE: u32 = 16_000;
-/// Samples per inference chunk (40 ms at 16 kHz), mirroring
-/// `vc-protocol::audio::INFER_CHUNK_SAMPLES`.
-pub const INFER_CHUNK_SAMPLES: usize = 640;
 /// Speaker embedding width agreed with `models/scripts/gen_synthetic_stream_onnx.py`.
 pub const EMBEDDING_DIM: usize = 64;
 /// Streaming hidden-state width agreed with the synthetic model generator.
 pub const STATE_LEN: usize = 128;
-
-/// Streaming voice-conversion contract, mirroring the frozen
-/// `vc_protocol::inference::VoiceConverter` trait.
-pub trait VoiceConverter: Send {
-    /// Number of input samples per chunk.
-    fn chunk_samples(&self) -> usize;
-    /// Sample rate expected by the model.
-    fn sample_rate(&self) -> u32;
-    /// Clears streaming state (hidden tensors, resampler history).
-    fn reset_state(&mut self);
-    /// Hot-swaps the speaker embedding; must complete in under 50 ms.
-    fn set_speaker_embedding(&mut self, embedding: &[f32]) -> Result<(), InferenceError>;
-    /// Converts one chunk; `output` holds `chunk_samples` values.
-    fn process_chunk(&mut self, input: &[f32], output: &mut [f32]) -> Result<(), InferenceError>;
-}
 
 /// Backend families fixed by the architecture decision (retained from P0-00).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

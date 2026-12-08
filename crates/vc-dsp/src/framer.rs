@@ -5,7 +5,7 @@
 //! resampler allocates internal scratch buffers at construction; per the W1-B
 //! discipline, all heap construction is confined to the unmarked modules.
 
-use crate::contract::DSP_FRAME_SAMPLES;
+use crate::DSP_FRAME_SAMPLES;
 
 /// Splits arbitrarily sized input blocks into fixed 480-sample frames.
 ///
@@ -66,7 +66,7 @@ impl Default for FrameAssembler {
 #[cfg(test)]
 mod tests {
     use super::FrameAssembler;
-    use crate::contract::DSP_FRAME_SAMPLES;
+    use crate::DSP_FRAME_SAMPLES;
 
     fn reconstructed(chunk_sizes: &[usize], total: usize) -> Vec<f32> {
         let signal: Vec<f32> = (0..total).map(|i| i as f32 * 0.001).collect();

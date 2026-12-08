@@ -47,6 +47,13 @@ impl RtCounters {
     pub fn underruns(&self) -> u64 {
         self.underruns.load(Ordering::Relaxed)
     }
+
+    /// Clears both counters after an explicit warm-up window.
+    #[inline]
+    pub fn reset(&self) {
+        self.overruns.store(0, Ordering::Relaxed);
+        self.underruns.store(0, Ordering::Relaxed);
+    }
 }
 
 /// Mix an interleaved `channels`-channel packet down to mono.

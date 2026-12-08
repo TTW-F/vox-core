@@ -4,7 +4,7 @@
 //! large internal RNN/feature state allocated on the heap at construction. The
 //! constructed state is reused per frame without further allocation.
 
-use crate::contract::DSP_FRAME_SAMPLES;
+use crate::DSP_FRAME_SAMPLES;
 use nnnoiseless::DenoiseState;
 
 /// Upper bound of the RNNoise i16-style input range.

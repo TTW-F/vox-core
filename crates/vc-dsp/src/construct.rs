@@ -5,7 +5,6 @@
 //! scratch buffers, and the biquad filter coefficients — is created here
 //! once, before the audio thread starts calling per-frame methods.
 
-use crate::contract::DspConfig;
 use crate::denoise::DenoiseStage;
 use crate::effects::{Biquad, Effects};
 use crate::error::DspError;
@@ -14,6 +13,7 @@ use crate::resample::RateConverter;
 use crate::rt_guard::RtGainRamp;
 use crate::sola::SolaSeam;
 use crate::vad_gate::VadGate;
+use crate::DspConfig;
 
 const HPF_FREQ_HZ: f64 = 300.0;
 const LPF_FREQ_HZ: f64 = 3_000.0;

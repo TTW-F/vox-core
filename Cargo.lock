@@ -801,6 +801,7 @@ dependencies = [
  "rtrb",
  "rubato",
  "thiserror",
+ "vc-protocol",
  "windows",
 ]
 
@@ -809,9 +810,9 @@ name = "vc-dsp"
 version = "0.1.0"
 dependencies = [
  "nnnoiseless",
- "rtrb",
  "rubato",
  "thiserror",
+ "vc-protocol",
 ]
 
 [[package]]
@@ -820,6 +821,10 @@ version = "0.1.0"
 dependencies = [
  "rtrb",
  "thiserror",
+ "vc-audio-io",
+ "vc-dsp",
+ "vc-inference",
+ "vc-protocol",
  "windows",
 ]
 
@@ -829,6 +834,7 @@ version = "0.1.0"
 dependencies = [
  "ort",
  "thiserror",
+ "vc-protocol",
  "windows",
 ]
 
