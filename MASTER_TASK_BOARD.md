@@ -1,39 +1,29 @@
 # MASTER_TASK_BOARD.md — 单真相源任务看板
 
-> 状态流转权归首席架构师。Agent 只能把批次推进到 `IN_PROGRESS` 并提交验收证据；
-> **`DONE` 必须由架构师验收后书面指示**，Agent 不得自行改写。
+> 本看板是唯一真相源。状态只能由架构师指示或由任务单明确授权的 Agent 流转；
+> 并行 Worker 严禁修改本文件。
 
-## 1. 阶段总览
+## 1. 波次总图
 
-| 阶段 | 名称 | 核心交付 | 状态 |
-| --- | --- | --- | --- |
-| P0 | 开发基座与门禁 | 环境基线、Rust Workspace 骨架、治理文档、`scripts/gate.ps1` 机械门禁 | IN_PROGRESS |
-| M1 | 算法基线与低延迟裸音频管线 | 4 线程无锁环形缓冲、WASAPI 采集/播放、RNNoise + Silero VAD v5、40ms Pre-Roll、200ms 静音休眠 | LOCKED |
-| M2 | MeanVC 2 流式推理合入与硬件隔离 | ONNX 量化流式推理、LLVC 兜底、CPU 单核 RTF 达标、独显零占用验证 | LOCKED |
-| M3 | Tauri v2 极简浅色顶栏控制端 | 浅色顶栏 UI、Named Pipe 控制面、退托盘销毁 WebView、切音色 < 100ms | LOCKED |
-| M4 | 自研 SYSVAD 驱动与 WHQL 商业加固 | 虚拟声卡驱动、签名与 WHQL、安装/卸载/回滚、商业分发加固 | LOCKED |
+| 波次 | 阶段目标 | 契约冻结 `W*-00` | 并行施工泳道 | 合流封箱 `W*-INT` |
+| --- | --- | --- | --- | --- |
+| Wave 1 | 核心引擎闭环与硬件基线（M1 + M2 底座一次性打通） | 锁死全部 M1/M2 Rust 依赖与 `vc-protocol` 音频/DSP/推理契约；建 3 个 Worktree | Lane A `w1/audio-io`：WASAPI 采集/输出/环回 + 重采样；Lane B `w1/dsp-core`：480 帧拼装 + RNNoise + VAD 休眠/预缓冲 + SOLA + 对讲机/限幅；Lane C `w1/infer-core`：ort 流式推理封装 + 265K E-Core 亲和性 + MeanVC 2 导出与压测脚本 | 合流 3 分支 → 总装 `vc-engine` 4 线程无锁引擎 → 真机延迟/CPU/0% 独显压测 → 清理 Worktree |
+| Wave 2 | 完整产品形态（后台常驻服务 + Tauri 极简控制端 + 音色管线） | 锁死 Named Pipe IPC 协议、全局热键契约与音色资产清单 Schema；建 3 个 Worktree | Lane A `w2/engine-daemon`：Named Pipe 服务 + 全局热键 + 托盘看门狗 + 设备热插拔恢复；Lane B `w2/desktop-ui`：Tauri v2 浅色顶栏 UI + 关窗销毁 WebView + 30Hz 电平表；Lane C `w2/voice-assets`：零样本参考音频特征提取器 + 内置音色库 + 自动回归压测套件 | 合流 3 分支 → 端到端游戏实测（CS2/瓦罗兰特/KOOK）→ 产出 Alpha 安装包 |
+| Wave 3 | 商业加固与自有虚拟声卡（M4） | 锁死驱动接口与安装包清单；建 2 个 Worktree | Lane A `w3/sysvad-driver`：自研 SYSVAD 虚拟麦克风驱动与 INF；Lane B `w3/installer-ops`：静默安装卸载器、日志脱敏与崩溃转储 | 签名/WHQL 验证 + 反作弊兼容性回归 + 正式版封箱 |
 
 ## 2. 批次登记
 
-| 批次 | 标题 | 归属阶段 | 状态 | 备注 |
+| 批次 | 标题 | 归属 | 状态 | 备注 |
 | --- | --- | --- | --- | --- |
-| P0-00 | 环境探针 + 开发基座与机械门禁初始化 | P0 | IN_PROGRESS | 仓库根目录：`D:\AAA-BianShen`（按项目工作区约定，任务单原路径 `D:\Projects\vox-core` 未采用） |
-| P0-01 | 待架构师下发 | P0 | LOCKED | — |
-| M1-00 | 待架构师下发 | M1 | LOCKED | — |
-| M2-00 | 待架构师下发 | M2 | LOCKED | — |
-| M3-00 | 待架构师下发 | M3 | LOCKED | — |
-| M4-00 | 待架构师下发 | M4 | LOCKED | — |
+| P0-00 | 环境探针 + 开发基座与机械门禁初始化 | P0 | DONE | commit `eb720a0`，gate 6/6 全绿 |
+| W1-00 | Wave 1 契约冻结、依赖锁死与 Worktree 预置 | Wave 1 | DONE | 仓库根 `D:\AAA-BianShen`；worktree 根 `D:\AAA-BianShen-wt\` |
+| W1-A | WASAPI 低延迟音频 I/O 引擎 | Wave 1 Lane A | IN_PROGRESS | 分支 `w1/audio-io`，worktree `D:\AAA-BianShen-wt\w1-audio` |
+| W1-B | 零分配 DSP 链 + RNNoise + VAD 休眠防吞字 + SOLA | Wave 1 Lane B | IN_PROGRESS | 分支 `w1/dsp-core`，worktree `D:\AAA-BianShen-wt\w1-dsp` |
+| W1-C | ONNX 流式推理 + 265K E-Core 隔离 + MeanVC 2 压测 | Wave 1 Lane C | IN_PROGRESS | 分支 `w1/infer-core`，worktree `D:\AAA-BianShen-wt\w1-infer` |
+| W1-INT | Wave 1 合流、总装与真机压测封箱 | Wave 1 | BLOCKED_ON_W1_ABC | 三路分支全部交付后由架构师下发 |
 
-## 3. 当前批次验收清单（P0-00）
+## 3. 变更规则
 
-- [x] `docs/ENV_BASELINE.md` 由真实命令采集生成，无虚构项。
-- [x] 5 个 crate 最小骨架可编译、可测试；`vc-engine --version` 退出码 0。
-- [x] 5 份治理文档落地，`// @rt-hot-path` 示范文件就位。
-- [x] `scripts/gate.ps1` 6 项检查全绿，且有反证记录。
-- [ ] 架构师验收 → 流转 `DONE`（等待指示）。
-
-## 4. 变更规则
-
-1. 新增批次必须由架构师在看板登记后，方可开工。
-2. 任何状态变更需附证据链接或原文输出；无证据不得改状态。
-3. 看板与实际仓库不一致时，以看板为准，先修仓库再施工。
+1. 新增波次必须由架构师登记后，方可进入 `W*-00`。
+2. 任何状态变更需附证据（commit hash / gate 输出 / 压测报告），无证据不得改状态。
+3. 并行 Worker 只读本文件；发现状态与实际不符，报告架构师，不得自行修正。

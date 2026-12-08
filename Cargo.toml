@@ -11,7 +11,29 @@ members = [
 [workspace.package]
 version = "0.1.0"
 edition = "2021"
+license = "Apache-2.0"
+repository = "https://github.com/TTW-F/vox-core"
 publish = false
+
+# Wave 1 dependency lock. Every parallel lane consumes these; workers must not
+# touch Cargo.toml/Cargo.lock during a wave.
+[workspace.dependencies]
+thiserror = "2.0.21"
+rtrb = "0.4.1"
+nnnoiseless = { version = "0.5.2", default-features = false }
+rubato = "5.1.0"
+windows = { version = "0.101.0", features = [
+    "Win32_Foundation",
+    "Win32_Media_Audio",
+    "Win32_Media_KernelStreaming",
+    "Win32_Media_Multimedia",
+    "Win32_System_Com",
+    "Win32_System_Com_StructuredStorage",
+    "Win32_System_Threading",
+    "Win32_UI_Shell_PropertiesSystem",
+    "Win32_Devices_FunctionDiscovery",
+] }
+ort = "2.0.0-rc.15"
 
 # Project-wide clippy floor. Every crate must opt in with `[lints] workspace = true`.
 [workspace.lints.clippy]

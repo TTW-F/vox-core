@@ -1,7 +1,23 @@
-//! Transport-agnostic message contract between `vc-engine` and the Tauri shell.
+//! Transport-agnostic contracts shared by every `vox-core` crate.
 //!
-//! P0-00 freezes only the shape of the handshake; the named-pipe transport and
-//! streaming payloads arrive in M3.
+//! Wave 1 freezes the audio / DSP / inference surface here so the parallel
+//! lanes build against one truth source; the named-pipe transport arrives in
+//! Wave 2.
+
+#![forbid(unsafe_code)]
+
+pub mod audio;
+pub mod dsp;
+pub mod inference;
+
+pub use audio::{
+    AudioEndpointInfo, EndpointFlow, StreamMetrics, DSP_FRAME_SAMPLES, INFER_CHUNK_SAMPLES,
+    INFER_SAMPLE_RATE, INTERNAL_SAMPLE_RATE,
+};
+pub use dsp::{DspConfig, DspTelemetry, VadState};
+pub use inference::{
+    InferenceBackend, InferenceConfig, InferenceMetrics, ModelKind, VoiceConverter,
+};
 
 /// Commands the UI may push down the control channel.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

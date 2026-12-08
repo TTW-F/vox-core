@@ -2,9 +2,14 @@
 name = "vc-inference"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
+repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+thiserror.workspace = true
+windows.workspace = true
+ort.workspace = true
 
 [lints]
 workspace = true

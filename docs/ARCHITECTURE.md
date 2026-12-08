@@ -64,3 +64,8 @@ Capture ──SPSC──> Pre-DSP / VAD ──SPSC──> AI Inference ──SPS
 - 不做游戏进程注入、不做画面 Overlay Hook（违反 `docs/INVARIANTS.md` 第 1 条）。
 - 不做 GPU 推理路径作为默认；独显占用必须恒为 0。
 - 不做左侧边栏式 IDE 风格 UI；M3 只允许顶部导航栏浅色布局。
+
+## 6. Wave 1 架构终审裁决（2026-12-08）
+
+1. **WASAPI 模式定案**：默认 **Shared Mode + Event-Driven**（`AUDCLNT_STREAMFLAGS_EVENTCALLBACK`）。优先 `IAudioClient3::GetSharedModeEnginePeriod` + `InitializeSharedAudioStream` 申请驱动允许的最小硬件周期；驱动不支持时自动回退 `IAudioClient::Initialize`，并向调用方回报实际协商周期（ms）。**严禁默认 Exclusive Mode**。
+2. **虚拟声卡端点无关架构**：引擎只面向任意 Capture / Render 端点工作，不绑定具体虚拟声卡产品。本机默认可直接使用 Voicemeeter VAIO 端点；压测与回归链路统一采用 **WASAPI Loopback**，待 M4 自研 SYSVAD 驱动落地后再替换默认端点。
