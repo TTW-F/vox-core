@@ -1,0 +1,5 @@
+# Clippy configuration for vox-core.
+# Production code stays unwrap/expect free; test code may use both.
+
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true

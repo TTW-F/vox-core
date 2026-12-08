@@ -1,0 +1,23 @@
+# ---------------------------------------------------------------------------
+# vox-core — repository hygiene
+# ---------------------------------------------------------------------------
+
+# Rust build artifacts
+/target
+
+# Node / Tauri front-end artifacts
+node_modules/
+dist/
+
+# Model weights are never committed
+*.onnx
+*.pth
+
+# Captured audio is never committed
+*.wav
+
+# Local secrets
+.env
+
+# Benchmark reports
+bench/reports/

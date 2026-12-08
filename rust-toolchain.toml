@@ -1,0 +1,9 @@
+# Toolchain pin for vox-core.
+#
+# `stable` resolves to the locally verified channel: rustc 1.100.0
+# (0ef1bc386 2026-11-09), host x86_64-pc-windows-msvc.
+# Probe evidence: docs/ENV_BASELINE.md.
+
+[toolchain]
+channel = "stable"
+components = ["rustfmt", "clippy"]

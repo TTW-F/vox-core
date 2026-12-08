@@ -1,0 +1,256 @@
+# scripts/gate.ps1
+# Mechanical gate for vox-core (Windows PowerShell 5.1+ / PowerShell 7+).
+# Exit code: 0 = every check passed; 1 = at least one violation.
+
+$ErrorActionPreference = 'Continue'
+
+$script:GateRoot = Split-Path -Parent $PSScriptRoot
+$script:FailureCount = 0
+$script:PassCount = 0
+$script:CheckIndex = 0
+
+function Write-Section([string]$Title) {
+    $script:CheckIndex = $script:CheckIndex + 1
+    Write-Host ''
+    Write-Host ("=== Check {0}/6: {1} ===" -f $script:CheckIndex, $Title) -ForegroundColor Cyan
+}
+
+function Write-Pass([string]$Message) {
+    $script:PassCount = $script:PassCount + 1
+    Write-Host ("  [PASS] " + $Message) -ForegroundColor Green
+}
+
+function Write-Fail([string]$Message) {
+    $script:FailureCount = $script:FailureCount + 1
+    Write-Host ("  [FAIL] " + $Message) -ForegroundColor Red
+}
+
+function Write-Note([string]$Message) {
+    Write-Host ("  [INFO] " + $Message) -ForegroundColor DarkGray
+}
+
+function Invoke-GateCommand([string]$Label, [string]$Exe, [string[]]$Arguments) {
+    Write-Note $Label
+    & $Exe @Arguments 2>&1 | ForEach-Object { Write-Host ("  | " + $_) }
+    return $LASTEXITCODE
+}
+
+Write-Host "vox-core mechanical gate"
+Write-Host ("root : " + $script:GateRoot)
+Write-Host ("time : " + (Get-Date -Format 'yyyy-MM-dd HH:mm:ss zzz'))
+Write-Host ("shell: PowerShell " + $PSVersionTable.PSVersion)
+
+# ---------------------------------------------------------------------------
+# Check 1: governance documents exist and are larger than 50 bytes.
+# ---------------------------------------------------------------------------
+Write-Section 'Governance documents present and non-trivial (> 50 bytes)'
+
+$governance = @(
+    'AGENTS.md',
+    'MASTER_TASK_BOARD.md',
+    'docs/ENV_BASELINE.md',
+    'docs/ARCHITECTURE.md',
+    'docs/INVARIANTS.md',
+    'docs/GATES.md'
+)
+
+foreach ($rel in $governance) {
+    $full = Join-Path $script:GateRoot $rel
+    if (-not (Test-Path -LiteralPath $full -PathType Leaf)) {
+        Write-Fail ("missing governance file: " + $rel)
+        continue
+    }
+    $size = (Get-Item -LiteralPath $full).Length
+    if ($size -le 50) {
+        Write-Fail ("governance file too small (" + $size + " bytes <= 50): " + $rel)
+    }
+    else {
+        Write-Pass ($rel + " (" + $size + " bytes)")
+    }
+}
+
+# ---------------------------------------------------------------------------
+# Shared scan set: .rs/.ts/.tsx under crates/, apps/, bench/ (minus target, node_modules).
+# ---------------------------------------------------------------------------
+$scanDirs = @('crates', 'apps', 'bench')
+$extensions = @('.rs', '.ts', '.tsx')
+$sourceFiles = @()
+
+foreach ($dir in $scanDirs) {
+    $fullDir = Join-Path $script:GateRoot $dir
+    if (-not (Test-Path -LiteralPath $fullDir)) { continue }
+    $found = Get-ChildItem -LiteralPath $fullDir -Recurse -File -ErrorAction SilentlyContinue | Where-Object {
+        ($extensions -contains $_.Extension) -and
+        ($_.FullName -notmatch '\\target\\') -and
+        ($_.FullName -notmatch '\\node_modules\\')
+    }
+    if ($null -ne $found) {
+        $sourceFiles = $sourceFiles + @($found)
+    }
+}
+
+# ---------------------------------------------------------------------------
+# Check 2: 450-line ceiling per source file.
+# ---------------------------------------------------------------------------
+Write-Section 'Source file line ceiling (max 450 lines per file)'
+
+$overLimit = 0
+foreach ($file in $sourceFiles) {
+    $lines = @(Get-Content -LiteralPath $file.FullName -ErrorAction SilentlyContinue)
+    $count = $lines.Count
+    if ($count -gt 450) {
+        Write-Fail ("file exceeds 450 lines: " + $file.FullName + " -> " + $count + " lines")
+        $overLimit = $overLimit + 1
+    }
+}
+if ($overLimit -eq 0) {
+    Write-Pass ("all " + $sourceFiles.Count + " source file(s) are <= 450 lines")
+}
+
+# ---------------------------------------------------------------------------
+# Check 3: no Python inside runtime directories (crates/, apps/).
+# ---------------------------------------------------------------------------
+Write-Section 'Runtime boundary: no .py under crates/ or apps/'
+
+$pyFiles = @()
+foreach ($dir in @('crates', 'apps')) {
+    $fullDir = Join-Path $script:GateRoot $dir
+    if (-not (Test-Path -LiteralPath $fullDir)) { continue }
+    $found = Get-ChildItem -LiteralPath $fullDir -Recurse -File -Filter '*.py' -ErrorAction SilentlyContinue
+    if ($null -ne $found) {
+        $pyFiles = $pyFiles + @($found)
+    }
+}
+if ($pyFiles.Count -gt 0) {
+    foreach ($py in $pyFiles) {
+        Write-Fail ("python file inside runtime tree: " + $py.FullName)
+    }
+}
+else {
+    Write-Pass 'no .py file under crates/ or apps/'
+}
+
+# ---------------------------------------------------------------------------
+# Check 4: real-time hot path static scan (non-test region only).
+# ---------------------------------------------------------------------------
+Write-Section 'Real-time hot path static scan (// @rt-hot-path)'
+
+$rtFiles = @()
+foreach ($file in $sourceFiles) {
+    if ($file.Extension -ne '.rs') { continue }
+    if (Select-String -LiteralPath $file.FullName -Pattern '// @rt-hot-path' -SimpleMatch -Quiet) {
+        $rtFiles = $rtFiles + @($file)
+    }
+}
+
+$forbidden = @(
+    @{ Name = 'std::sync::Mutex'; Pattern = 'std::sync::Mutex' },
+    @{ Name = 'Mutex::new'; Pattern = 'Mutex::new' },
+    @{ Name = 'RwLock'; Pattern = 'RwLock' },
+    @{ Name = 'println!'; Pattern = 'println!' },
+    @{ Name = 'eprintln!'; Pattern = 'eprintln!' },
+    @{ Name = 'dbg!'; Pattern = 'dbg!' },
+    @{ Name = 'format!'; Pattern = 'format!' },
+    @{ Name = 'Vec::new'; Pattern = 'Vec::new' },
+    @{ Name = 'vec!['; Pattern = 'vec!\[' },
+    @{ Name = 'Box::new'; Pattern = 'Box::new' },
+    @{ Name = 'String::from'; Pattern = 'String::from' },
+    @{ Name = '.to_string()'; Pattern = '\.to_string\(\)' }
+)
+
+if ($rtFiles.Count -eq 0) {
+    Write-Fail 'no .rs file carries the // @rt-hot-path marker; hot path scan cannot be enforced'
+}
+else {
+    foreach ($file in $rtFiles) {
+        $lines = @(Get-Content -LiteralPath $file.FullName -ErrorAction SilentlyContinue)
+        $testStart = $lines.Count
+        for ($i = 0; $i -lt $lines.Count; $i++) {
+            if ($lines[$i] -match '#\s*\[cfg\(\s*test\s*\)\]') {
+                $testStart = $i
+                break
+            }
+        }
+        $hits = 0
+        for ($i = 0; $i -lt $testStart; $i++) {
+            $line = $lines[$i]
+            foreach ($rule in $forbidden) {
+                if ($line -match $rule.Pattern) {
+                    Write-Fail ("rt-hot-path violation: " + $file.FullName + ":" + ($i + 1) + " -> " + $rule.Name + " | " + $line.Trim())
+                    $hits = $hits + 1
+                }
+            }
+        }
+        if ($hits -eq 0) {
+            Write-Pass ("clean hot path: " + $file.FullName + " (scanned lines 1-" + $testStart + ")")
+        }
+    }
+}
+
+# ---------------------------------------------------------------------------
+# Check 5: rustfmt and clippy (-D warnings).
+# ---------------------------------------------------------------------------
+Write-Section 'Rust formatting and strict clippy'
+
+if (-not (Get-Command cargo -ErrorAction SilentlyContinue)) {
+    Write-Fail 'cargo not found on PATH'
+}
+else {
+    Push-Location -LiteralPath $script:GateRoot
+    try {
+        $fmtExit = Invoke-GateCommand 'cargo fmt --all -- --check' 'cargo' @('fmt', '--all', '--', '--check')
+        if ($fmtExit -ne 0) {
+            Write-Fail ("cargo fmt --all -- --check failed (exit " + $fmtExit + ")")
+        }
+        else {
+            Write-Pass 'cargo fmt --all -- --check clean'
+        }
+
+        $clippyExit = Invoke-GateCommand 'cargo clippy --workspace --all-targets -- -D warnings' 'cargo' @('clippy', '--workspace', '--all-targets', '--', '-D', 'warnings')
+        if ($clippyExit -ne 0) {
+            Write-Fail ("cargo clippy --workspace --all-targets -- -D warnings failed (exit " + $clippyExit + ")")
+        }
+        else {
+            Write-Pass 'cargo clippy --workspace --all-targets -- -D warnings clean'
+        }
+    }
+    finally {
+        Pop-Location
+    }
+}
+
+# ---------------------------------------------------------------------------
+# Check 6: full workspace test suite.
+# ---------------------------------------------------------------------------
+Write-Section 'Workspace tests'
+
+if (-not (Get-Command cargo -ErrorAction SilentlyContinue)) {
+    Write-Fail 'cargo not found on PATH'
+}
+else {
+    Push-Location -LiteralPath $script:GateRoot
+    try {
+        $testExit = Invoke-GateCommand 'cargo test --workspace' 'cargo' @('test', '--workspace')
+        if ($testExit -ne 0) {
+            Write-Fail ("cargo test --workspace failed (exit " + $testExit + ")")
+        }
+        else {
+            Write-Pass 'cargo test --workspace clean'
+        }
+    }
+    finally {
+        Pop-Location
+    }
+}
+
+# ---------------------------------------------------------------------------
+# Verdict.
+# ---------------------------------------------------------------------------
+Write-Host ''
+if ($script:FailureCount -gt 0) {
+    Write-Host ("GATE FAILED: " + $script:FailureCount + " violation(s); " + $script:PassCount + " assertion(s) passed.") -ForegroundColor Red
+    exit 1
+}
+
+Write-Host ("GATE PASSED: " + $script:CheckIndex + "/6 checks green; " + $script:PassCount + " assertion(s) passed.") -ForegroundColor Green
+exit 0
