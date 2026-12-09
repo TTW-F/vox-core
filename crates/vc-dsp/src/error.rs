@@ -21,4 +21,9 @@ pub enum DspError {
     /// Resampler produced an unexpected number of output frames.
     #[error("resample frame count mismatch: expected {expected}, got {actual}")]
     FrameCount { expected: usize, actual: usize },
+
+    /// Denoise backend could not initialize (DFN3 model missing/corrupt, or
+    /// RNNoise fallback unavailable).
+    #[error("denoise initialization failed: {0}")]
+    DenoiseInit(String),
 }

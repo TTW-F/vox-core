@@ -1,13 +1,17 @@
 //! Zero-allocation 48 kHz DSP chain for vox-core Wave 1 lane B.
 //!
-//! Stages: RNNoise denoise -> probability/energy VAD with 40 ms pre-roll and
-//! hangover sleep gate -> gain/band-pass/soft-clip/limiter effects -> SOLA
-//! seam smoothing. All reusable buffers are allocated once at construction;
-//! the per-frame real-time path performs stack arithmetic only.
+//! Stages: DeepFilterNet3 denoise (RNNoise 0.2 fallback) -> probability/energy
+//! VAD with 40 ms pre-roll and hangover sleep gate -> gain/band-pass/soft-clip/
+//! limiter effects -> SOLA seam smoothing. All reusable buffers are allocated
+//! once at construction; the per-frame real-time path performs stack arithmetic
+//! only.
 
-#![forbid(unsafe_code)]
+#![deny(unsafe_code)]
 
 mod construct;
+mod dfn3;
+#[cfg(feature = "rnnoise-fallback")]
+mod rnnoise_ffi;
 
 pub mod denoise;
 pub mod effects;
@@ -20,6 +24,7 @@ pub mod sola;
 pub mod vad_gate;
 
 pub use construct::build_pipeline;
+pub use denoise::{DenoiseBackend, DenoiseStage};
 pub use error::DspError;
 pub use framer::FrameAssembler;
 pub use pipeline::DspPipeline;

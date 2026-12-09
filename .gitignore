@@ -12,6 +12,8 @@ dist/
 # Model weights are never committed
 *.onnx
 *.pth
+models/weights/rnnoise2/
+models/weights/deepfilternet3/
 
 # Captured audio is never committed
 *.wav

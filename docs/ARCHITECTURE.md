@@ -47,7 +47,7 @@
 ┌────────────────────────────────────────────────────────────────┐
 │ Thread 2: Pre-DSP & VAD Thread (MMCSS "Pro Audio")             │
 │ - 固定拼装 480 samples (10ms @ 48kHz) 帧                        │
-│ - 执行：输入增益 -> RNNoise 降噪 (读取 VAD 概率)                 │
+│ - 执行：输入增益 -> DeepFilterNet3 降噪 (local SNR -> VAD 概率)        │
 │ - 状态机：Silence / Speech / Hangover (200ms)                   │
 │   * Silence: 写入 4 帧 (40ms) 循环 Pre-Roll 历史缓冲；           │
 │              向 AI 通道发送静音标记，AI 线程进入休眠阻塞等待      │
@@ -95,25 +95,25 @@
 | 管线阶段 | 均衡默认挡（120 ms） | 竞技极速挡（40 ms） | 口径说明 |
 | :--- | :---: | :---: | :--- |
 | 1. WASAPI Capture 周期 (`IAudioClient3`) | 12.0 ms | 12.0 ms | 理论 10.0 ms + 抖动 2.0 ms |
-| 2. Capture -> DSP 无锁缓冲 + RNNoise 0.2 20 ms 帧（480 samples @48kHz） | 21.5 ms | 21.5 ms | 算法 20.0 ms + 抖动 1.5 ms |
+| 2. Capture -> DSP 无锁缓冲 + DeepFilterNet3 30 ms 帧（3×480 samples @48kHz） | 31.5 ms | 31.5 ms | 算法 30.0 ms + 抖动 1.5 ms |
 | 3. 48kHz->16kHz 降采样 + 凑齐 40 ms AI 分块（扣减已缓冲 10 ms） | 31.0 ms | 31.0 ms | 算法 30.0 ms + 抖动 1.0 ms |
 | 4. MeanVC 2 流式推理（265K E-Core，RTF < 0.65） | 120.0 ms | 40.0 ms | 挡位分块（DiT 单步 5.6 / 4.0 ms，含隐状态维持） |
 | 5. SOLA 平滑窗（10 ms 重叠）+ 16kHz->48kHz 升采样 | 11.5 ms | 11.5 ms | 算法 10.0 ms + 抖动 1.5 ms |
 | 6. Post-DSP + WASAPI Render 周期与驱动缓冲 | 25.0 ms | 25.0 ms | 周期 10.0 ms + 驱动/调度 15.0 ms |
 | 7. HIL 实机链路固定差值（脉冲实测，含驱动/调度抖动） | 8.4 ms | 8.4 ms | W1-INT 实测常数 |
-| **小计（理论 + 实机固定开销）** | **229.4 ms** | **149.4 ms** | — |
+| **小计（理论 + 实机固定开销）** | **239.4 ms** | **159.4 ms** | — |
 | **实机抖动浮动（run-to-run）** | **+0 – +25.6 ms** | **+0 – +30.6 ms** | 驱动/调度毛刺 |
-| **实机合计区间** | **约 230–255 ms** | **约 150–180 ms** | 目标值仍按区间下沿设计 |
-| **驱动与抗抖动安全余量** | **45–70 ms** | **40–70 ms** | 驱动差异 / 系统抖动 / 强降噪升级 |
+| **实机合计区间** | **约 240–265 ms** | **约 160–190 ms** | 目标值仍按区间下沿设计 |
+| **驱动与抗抖动安全余量** | **35–60 ms** | **30–60 ms** | 驱动差异 / 系统抖动 / 强降噪升级 |
 | **架构硬红线** | **<= 300 ms** | **<= 220 ms** | 任何挡位超支即否决合入 |
 
 - **Wave 2 裸管线（无 AI，Bypass 模式）实测验收线**：
   - 降噪关闭纯直通：中位延迟 **<= 45.0 ms**。
-  - 降噪开启（RNNoise 0.2，480 帧）：中位延迟 **<= 65.0 ms**。
+  - 降噪开启（DeepFilterNet3，30 ms，1440 samples）：中位延迟 **<= 75.0 ms**，P95 **<= 85.0 ms**。
 - **AI 完整管线双挡位红线**：
-  - **均衡默认挡（MeanVC 2 120 ms + RNNoise 0.2 20 ms）**：理论与实机计算合计约 **230–255 ms**，预留 **45–70 ms** 驱动与抗抖动安全余量，硬红线 **<= 300 ms 绝不松动**，Median 目标 **<= 260 ms**。
-  - **竞技极速挡（MeanVC 2 40 ms + RNNoise 0.2 20 ms）**：合计约 **150–180 ms**，硬红线 **<= 220 ms**，Median 目标 **<= 180 ms**。
-- **时延账本说明**：RNNoise 0.2 的脉冲实测算法时延为 **20 ms**（而非旧 `nnnoiseless` 标称的 10 ms）；本节已按真实值计入，并保留 W1-INT HIL 实测的 **8.4 ms** 固定链路差值，不再用理论值掩盖实机开销。
+  - **均衡默认挡（MeanVC 2 120 ms + DeepFilterNet3 30 ms）**：理论与实机计算合计约 **240–265 ms**，预留 **35–60 ms** 驱动与抗抖动安全余量，硬红线 **<= 300 ms 绝不松动**，Median 目标 **<= 260 ms**。
+  - **竞技极速挡（MeanVC 2 40 ms + DeepFilterNet3 30 ms）**：合计约 **160–190 ms**，硬红线 **<= 220 ms**，Median 目标 **<= 180 ms**。
+- **时延账本说明**：DeepFilterNet3 的脉冲实测算法时延为 **30 ms**（`fft_size - hop_size + lookahead*hop = 480 + 2*480 = 1440 samples`）；RNNoise 0.2 fallback 仍为 **20 ms**。本节按默认 DFN3 计入，并保留 W1-INT HIL 实测的 **8.4 ms** 固定链路差值，不再用理论值掩盖实机开销。
 
 ---
 
@@ -149,7 +149,7 @@ D:\AAA-BianShen\
 ├── crates/
 │   ├── vc-protocol/          # 冻结的跨模块类型、Trait 与 Named Pipe IPC 协议（零业务逻辑）
 │   ├── vc-audio-io/          # Windows WASAPI 枚举/共享事件流/Loopback/重采样
-│   ├── vc-dsp/               # 480帧拼装、RNNoise、Pre-Roll VAD 休眠、SOLA、特效、Limiter
+│   ├── vc-dsp/               # 480帧拼装、DeepFilterNet3（RNNoise fallback）、Pre-Roll VAD 休眠、SOLA、特效、Limiter
 │   ├── vc-inference/         # ORT 纯 CPU 引擎、265K E-Core 亲和性、VoiceConverter 实现
 │   └── vc-engine/            # 4 线程引擎总装、CLI 压测入口、Named Pipe 服务与热键守护
 ├── apps/desktop-ui/          # Wave 2: Tauri v2 浅色顶栏前端

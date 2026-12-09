@@ -20,8 +20,9 @@ publish = false
 [workspace.dependencies]
 thiserror = "2.0.21"
 rtrb = "0.4.1"
-nnnoiseless = { version = "0.5.2", default-features = false }
 rubato = "5.1.0"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.145"
 windows = { version = "0.101.0", features = [
     "Win32_Foundation",
     "Win32_Media_Audio",
@@ -29,12 +30,20 @@ windows = { version = "0.101.0", features = [
     "Win32_Media_Multimedia",
     "Win32_System_Com",
     "Win32_System_Com_StructuredStorage",
+    "Win32_System_IO",
     "Win32_System_SystemInformation",
     "Win32_System_Threading",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Pipes",
+    "Win32_Security",
     "Win32_UI_Shell_PropertiesSystem",
     "Win32_Devices_FunctionDiscovery",
 ] }
 ort = "2.0.0-rc.15"
+cc = "1"
+ndarray = "0.15"
+sha2 = "0.10"
+df = { package = "deep_filter", git = "https://github.com/Rikorose/DeepFilterNet", tag = "v0.5.6", default-features = false, features = ["tract"] }
 
 # Project-wide clippy floor. Every crate must opt in with `[lints] workspace = true`.
 [workspace.lints.clippy]

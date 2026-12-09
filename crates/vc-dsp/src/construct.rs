@@ -25,7 +25,7 @@ pub fn build_pipeline(_cfg: &DspConfig) -> Result<DspPipeline, DspError> {
     let resample = RateConverter::new()?;
     let effects = build_pipeline_effects();
     Ok(DspPipeline::from_parts(
-        DenoiseStage::new(),
+        DenoiseStage::try_new()?,
         VadGate::new(),
         SolaSeam::new(),
         effects,

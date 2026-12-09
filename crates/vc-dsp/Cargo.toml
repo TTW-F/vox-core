@@ -9,8 +9,17 @@ publish.workspace = true
 [dependencies]
 vc-protocol = { path = "../vc-protocol" }
 thiserror.workspace = true
-nnnoiseless.workspace = true
 rubato.workspace = true
+df.workspace = true
+ndarray.workspace = true
+sha2.workspace = true
+
+[features]
+default = ["rnnoise-fallback"]
+rnnoise-fallback = []
+
+[build-dependencies]
+cc.workspace = true
 
 [lints]
 workspace = true

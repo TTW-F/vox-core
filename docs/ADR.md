@@ -82,3 +82,25 @@
   - 默认模式可放心采用 120 ms 低 CPU 挡位，为 RNNoise 0.2 及后续 DFN3 留出真实余量；抗抖动缓冲可吸收驱动与调度毛刺，优先保证零爆音、不断帧。
   - 放宽的是“硬红线”而非“目标值”：均衡挡仍以 220–260 ms 为设计目标，300 ms 只是不可逾越的封顶线；极速挡面向竞技极限，220 ms 封顶。
   - 旧文档与 `research/` 中出现的 140 ms 均为历史决策证据，保留原样；本条生效后，所有活动验收线以 `docs/GATES.md` §3.2 为准。
+
+---
+
+## ADR-011：默认实时降噪切换为官方 DeepFilterNet3 v0.5.6，RNNoise 0.2 保留为自动 fallback
+
+- **背景**：
+  - ADR-009 的 RNNoise 0.2 在真实混合素材上键盘带 -32.2 dB、DNSMOS 2.580 / 2.808 / 4.036，质量可用，但 SIG 与自然度仍有提升空间；ADR-010 将端到端红线放宽到 300 ms 后，30 ms 的 DeepFilterNet3 已能进入预算。
+  - Stage 0 对 2024–2026 候选做了真实素材复跑：官方 DFN3 `v0.5.6` 达到 OVRL 2.646 / SIG 2.933 / BAK 3.964、键盘带 -30.71 dB、算法时延 30 ms、RTF 0.0604；`deep-filter-rt 0.2.0`（OVRL 1.834 / SIG 1.994）与 `dfn3_rs 0.1.2`（OVRL 1.848 / SIG 2.010）虽然体积小、时延低，但 SIG 严重缩水，不能作为默认；`v0.5.7-pre`（SIG 2.868）也低于 2.90 门槛。
+- **决策**：
+  1. 锁定官方仓库 `github.com/Rikorose/DeepFilterNet` tag `v0.5.6`，commit `978576aa8400552a4ce9730838c635aa30db5e61`；Cargo 使用 git 依赖 `default-features = false, features = ["tract"]`，不启用 `default-model` 的 `include_bytes!` 路径。
+  2. 模型 `DeepFilterNet3_onnx.tar.gz`（7,983,136 B，SHA-256 `C94D91F70911001C946E0FABB4AA9ADC37045F45A03B56008CB0C8244CB63616`）不进入 Git，放在 gitignored `models/weights/deepfilternet3/`，由 `scripts/fetch_dfn3_model.ps1` 下载并校验；运行时用 `DfParams::new(PathBuf)` 从外部文件加载。
+  3. `DenoiseBackend` 默认 `DeepFilterNet3`；缺权重、SHA-256 不符或 tract 初始化失败时记录告警并自动回退 `RnnoiseV2`，严禁 panic。RNNoise 0.2 的 vendored C 源码、手写 FFI 与 20 ms 链路保留，不删除。
+  4. `DenoiseStage::process(frame, output)` 双参数签名、`DspConfig`、`vc-engine` 主管线零变更。
+  5. VAD 使用 DFN3 `process` 返回的局部 SNR 线性归一化到 `[0,1]` 喂给现有 `VadGate`（`((lsnr+15)/50).clamp(0,1)`，0.45 约对应 7.5 dB）；不引入 Silero / WebRTC 等额外模型，DFN3 不可用时沿用能量判据支撑 200 ms 闭麦休眠。
+- **文档校准**：
+  - `ARCHITECTURE.md` §3 降噪行由 RNNoise 0.2 20 ms 改为 DFN3 30 ms，裸管线开降噪验收线 `<= 65 ms` 校准为 `<= 75 ms`（P95 `<= 85 ms`）；均衡挡 `<= 300 ms`、极速挡 `<= 220 ms` 不变。
+  - `GATES.md` §3.1 / §3.1.1 / §3.2 同步 DFN3 质量、60,000 帧与 30 ms 口径；`bench-loopback` 的 `render_underruns = 23040` 继续标 `KNOWN_LIMITATION`，专项 `W2-IO-UNDERRUN` 保持 OPEN。
+  - `ADR-010` 原文不动；本 ADR 只记录降噪后端切换及其预算影响。
+- **后果**：
+  - 默认链路获得更高的 SIG/自然度，代价是算法时延由 20 ms 增至 30 ms；均衡挡实机预算约 240–265 ms，仍守在 <= 300 ms。
+  - 包体不再内嵌 7.98 MB 模型，但部署时必须执行模型拉取脚本；首次缺少权重会安全落到 RNNoise 0.2，不阻断引擎启动。
+  - `deep-filter-rt` / `dfn3_rs` 的“小包体 + 低时延”路线保留为历史调研结论，不进入默认实现。

@@ -105,6 +105,35 @@ pub struct DspTelemetry {
 }
 ```
 
+#### 2.2.1 降噪后端内部契约（`vc-dsp`，不进入 `DspConfig`）
+
+`DspConfig` 保持上述字段零变更，`vc-engine` 无需修改。`vc-dsp` 内部通过构造参数选择后端：
+
+```rust
+pub enum DenoiseBackend {
+    Off,
+    #[default]
+    DeepFilterNet3, // 默认：官方 v0.5.6，48 kHz / 480 samples，算法时延 30 ms
+    RnnoiseV2,      // 显式 fallback：RNNoise 0.2，480 samples，算法时延 20 ms
+}
+
+impl DenoiseStage {
+    pub fn new() -> Self;                                  // 默认 DeepFilterNet3；失败回退 RnnoiseV2
+    pub fn try_new() -> Result<Self, DspError>;
+    pub fn with_backend(backend: DenoiseBackend) -> Result<Self, DspError>;
+    pub fn process(
+        &mut self,
+        frame: &[f32; 480],
+        output: &mut [f32; 480],
+    ) -> f32;                                             // 现有双参数签名不变
+}
+```
+
+- `process` 输入/输出严格保持归一化 `[-1.0, 1.0]`；RNNoise fallback 内部与 i16 scale 精确往返。
+- `Off` 为零延迟直通；`DeepFilterNet3` 初始化失败（缺权重 / SHA-256 不符 / tract 初始化失败）必须记录告警并自动回退 `RnnoiseV2`，严禁 panic；若 fallback 也不可用，返回 `DspError::DenoiseInit`。
+- DFN3 的 `process` 返回官方模型输出的局部 SNR，归一化为 `[0.0, 1.0]` 后喂给现有 `VadGate`（线性映射 `((lsnr + 15.0)/50.0).clamp(0,1)`，阈值 0.45 约对应 7.5 dB）；不引入 Silero / WebRTC 等新 VAD 模型。模型不可用时沿用能量判据支撑 200 ms 闭麦休眠。
+- 模型权重不纳入 Git：DFN3 为 gitignored `models/weights/deepfilternet3/DeepFilterNet3_onnx.tar.gz`（7,983,136 B，SHA-256 `C94D91F7...B63616`），由 `scripts/fetch_dfn3_model.ps1` 下载并校验；RNNoise fallback 为 gitignored `models/weights/rnnoise2/rnnoise_data.c`，由 `scripts/fetch_rnnoise2_model.ps1` 下载并校验。DFN3 依赖固定官方 git tag `v0.5.6`（commit `978576aa`），不启用 `default-model` include_bytes 路径，源码/FFI 与 C 引擎声明入库。
+
 ### 2.3 `crates/vc-protocol/src/inference.rs`
 
 ```rust
