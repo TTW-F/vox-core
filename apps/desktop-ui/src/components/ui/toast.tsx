@@ -13,7 +13,7 @@ const TONE_DOT: Record<ToastTone, string> = {
 
 export function ToastViewport() {
   return (
-    <ToastPrimitive.Viewport className="fixed right-4 bottom-4 z-[60] flex w-[320px] max-w-[calc(100vw-32px)] flex-col gap-2 outline-none" />
+    <ToastPrimitive.Viewport className="pointer-events-none fixed right-4 bottom-20 z-[60] flex w-[320px] max-w-[calc(100vw-32px)] flex-col gap-2 outline-none" />
   );
 }
 
@@ -24,7 +24,7 @@ export function ToastCard({ item, onDismiss }: { item: ToastItem; onDismiss: (id
       onOpenChange={(open) => {
         if (!open) onDismiss(item.id);
       }}
-      className="flex items-start gap-2.5 rounded-card border border-line-strong bg-white p-3 shadow-[0_12px_32px_-10px_rgba(24,24,27,0.25)]"
+      className="pointer-events-auto flex items-start gap-2.5 rounded-card border border-line-strong bg-white p-3 shadow-[0_12px_32px_-10px_rgba(24,24,27,0.25)]"
     >
       <span className={cn('mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full', TONE_DOT[item.tone])} />
       <div className="min-w-0">
