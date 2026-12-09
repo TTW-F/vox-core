@@ -139,8 +139,16 @@ impl DenoiseStage {
 ```rust
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum InferenceBackend {
-    CpuOnly,   // 默认且强制不触碰独立显卡
-    AutoIgpu,  // 仅允许核显/NPU，硬过滤 NVIDIA/AMD dGPU
+    CpuOnly,      // 默认：纯 CPU 护航，不初始化任何 GPU Provider
+    GpuPreferred, // 可选：优先 DirectML（核显/独显统一），不可用或初始化失败时静默回退 CPU
+    AutoIgpu,     // 兼容别名：行为等价于 GpuPreferred，保留以免破坏既有调用方
+}
+
+impl InferenceBackend {
+    /// 将历史别名 `AutoIgpu` 归一为 `GpuPreferred`。
+    pub const fn canonical(self) -> Self;
+    /// 调用方是否显式请求了 GPU 加速（`AutoIgpu` 同样视为请求）。
+    pub const fn is_gpu_preferred(self) -> bool;
 }
 
 impl Default for InferenceBackend {
@@ -195,6 +203,14 @@ pub trait VoiceConverter: Send {
     fn process_chunk(&mut self, input: &[f32], output: &mut [f32]) -> Result<(), String>;
 }
 ```
+
+#### 2.3.1 推理后端挡位语义（W2-00-UNBLOCK-GPU）
+
+- `InferenceConfig::default()` 的 `backend` 必须继续为 `CpuOnly`；默认挡不注册任何 DirectML / CUDA Execution Provider，独显维持 ~0% / 0 MB。
+- `GpuPreferred` 只允许通过 **DirectML** 调用可用核显或独显，不引入 CUDA / cuDNN / TensorRT 依赖。无可用适配器、驱动不兼容或 EP 初始化失败时，必须记录告警并静默回退 `CpuOnly`，严禁 panic。
+- `AutoIgpu` 是 `GpuPreferred` 的兼容别名：`canonical()` 返回 `GpuPreferred`，旧线缆值不需要迁移；若旧客户端发送 `AutoIgpu`，引擎不得以非法枚举拒绝。
+- 后端挡位在引擎启动、构造推理引擎时一次性选定，不支持运行期热切换或适配器动态漂移；切换挡位必须由用户显式操作并重启引擎，避免音频断流与显存尖峰。
+- 具体 DirectML EP 接线落地前，`GpuPreferred` 请求必须按 `CpuOnly` 执行，并在能力位 / 遥测中如实上报实际生效挡位，不得虚报 GPU 已启用。
 
 ---
 

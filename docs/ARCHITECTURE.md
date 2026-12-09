@@ -12,7 +12,7 @@
 ```text
 +---------------------------------------------------------------+
 |  Process B: vox-ui.exe (Tauri v2 + React, 按需拉起/退托盘销毁)  |
-|  - 禁用 WebView2 GPU 硬件加速                                   |
+|  - 不再强制 --disable-gpu，允许 WebView2 硬件加速              |
 |  - 仅负责配置下发、音色管理、30Hz 电平表展示                     |
 |  - 进程崩溃或销毁对语音通话 0 影响                               |
 +-----------------------------+---------------------------------+
@@ -21,7 +21,8 @@
 +-----------------------------v---------------------------------+
 |  Process A: vc-engine.exe (纯 Rust 无界面后台守护进程)          |
 |  - 独占 WASAPI 音频流、DSP 管线、ONNX Runtime 与全局热键        |
-|  - 托盘常驻内存 <= 300 MB，独显占用恒定 0% / 0 MB               |
+|  - 默认 CPU 护航：独显 ~0% / 0 MB；可选 DirectML 显卡加速        |
+|  - 托盘常驻内存 <= 300 MB                                       |
 +---------------------------------------------------------------+
 ```
 
@@ -62,7 +63,8 @@
 ┌────────────────────────────────────────────────────────────────┐
 │ Thread 3: AI Inference Thread (钉死至 E-Core, 最多 2 核)        │
 │ - 仅在收到活跃音频帧时唤醒，静音期 CPU 占用 0%                   │
-│ - 纯 CPU Execution Provider (严禁初始化 CUDA/DirectML dGPU)      │
+│ - 默认纯 CPU Execution Provider（不初始化 CUDA/DirectML）        │
+│ - 仅 GpuPreferred 挡用 DirectML，失败即回退 CPU                  │
 │ - 执行 MeanVC 2 / LLVC 流式推理，复用内部隐状态 Tensor 缓冲区    │
 │ - 切换音色仅替换内存中的 Speaker Embedding (目标 < 50ms)         │
 │ - SOLA 重叠平滑拼接 (160 点窗口, 64 点最大相关性搜索) 消除接缝爆音 │
@@ -150,7 +152,7 @@ D:\AAA-BianShen\
 │   ├── vc-protocol/          # 冻结的跨模块类型、Trait 与 Named Pipe IPC 协议（零业务逻辑）
 │   ├── vc-audio-io/          # Windows WASAPI 枚举/共享事件流/Loopback/重采样
 │   ├── vc-dsp/               # 480帧拼装、DeepFilterNet3（RNNoise fallback）、Pre-Roll VAD 休眠、SOLA、特效、Limiter
-│   ├── vc-inference/         # ORT 纯 CPU 引擎、265K E-Core 亲和性、VoiceConverter 实现
+│   ├── vc-inference/         # ORT 流式引擎（默认纯 CPU，可选 DirectML）、265K E-Core 亲和性
 │   └── vc-engine/            # 4 线程引擎总装、CLI 压测入口、Named Pipe 服务与热键守护
 ├── apps/desktop-ui/          # Wave 2: Tauri v2 浅色顶栏前端
 ├── models/scripts/           # 离线 Python ONNX 导出、INT8 量化与基准脚本（禁入运行时）

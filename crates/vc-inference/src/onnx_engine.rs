@@ -1,15 +1,16 @@
-//! ONNX Runtime streaming converter (CPU-only by invariant).
+//! ONNX Runtime streaming converter (CPU path by default).
 //!
 //! The session, all input/output/hidden-state buffers and the speaker embedding are
 //! preallocated at construction. Per-chunk work copies caller slices into those fixed
 //! buffers, runs one inference, and copies the output back; no model objects or
 //! buffers are created inside the chunk loop.
 //!
-//! Execution Provider policy: the environment registers no EP at all, and the
+//! Execution Provider policy: this default path registers no EP at all, and the
 //! session builder additionally disables inheritance of environment EPs. ONNX
 //! Runtime then falls back to its built-in CPU Execution Provider only. CUDA,
-//! DirectML, TensorRT, ROCm and every other dGPU provider are never referenced,
-//! compiled against, or initialized on this path.
+//! TensorRT, ROCm and every other dGPU provider are never referenced, compiled
+//! against, or initialized here; the optional `GpuPreferred` DirectML path is a
+//! separate construction branch.
 
 use std::path::Path;
 use std::sync::OnceLock;
@@ -159,9 +160,9 @@ impl OnnxStreamingConverter {
         self.threads
     }
 
-    /// Number of execution providers registered on the environment. The Wave 1
-    /// CPU-only invariant requires this to be zero; ONNX Runtime then falls back to
-    /// the built-in CPU EP, and no dGPU provider is dispatched.
+    /// Number of execution providers registered on the environment. The default
+    /// CPU path requires this to be zero; ONNX Runtime then falls back to the
+    /// built-in CPU EP, and no dGPU provider is dispatched.
     pub fn registered_provider_count(&self) -> usize {
         self.env.execution_providers().len()
     }

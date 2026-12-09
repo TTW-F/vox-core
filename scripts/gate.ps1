@@ -253,10 +253,11 @@ else {
 }
 
 # ---------------------------------------------------------------------------
-# Check 7: Wave 2 desktop UI — banned libraries, Radix primitives, no-GPU config.
+# Check 7: Wave 2 desktop UI — banned libraries, Radix primitives, interaction forms.
+# WebView2 GPU/render policy is deliberately not gated (W2-00-UNBLOCK-GPU).
 # Auto-activates once apps/desktop-ui/package.json exists; otherwise [SKIP].
 # ---------------------------------------------------------------------------
-Write-Section 'Wave 2 desktop UI primitives, banned libraries, and no-GPU config'
+Write-Section 'Wave 2 desktop UI primitives, banned libraries, and interaction forms'
 
 $uiRoot = Join-Path $script:GateRoot 'apps/desktop-ui'
 $uiPackage = Join-Path $uiRoot 'package.json'
@@ -336,8 +337,6 @@ else {
         @{ Name = 'type="range"'; Pattern = 'type="range"' },
         @{ Name = 'window.confirm'; Pattern = 'window\.confirm' },
         @{ Name = 'window.alert'; Pattern = 'window\.alert' },
-        @{ Name = 'backdrop-blur'; Pattern = 'backdrop-blur' },
-        @{ Name = 'backdrop-filter'; Pattern = 'backdrop-filter' },
         @{ Name = 'dark:'; Pattern = 'dark:' }
     )
     $uiHits = 0
@@ -354,27 +353,6 @@ else {
     }
     if ($uiHits -eq 0) {
         Write-Pass ("no banned UI pattern in " + $uiFiles.Count + " source file(s)")
-    }
-
-    $tauriRoot = Join-Path $uiRoot 'src-tauri'
-    $gpuConfig = $null
-    if (Test-Path -LiteralPath $tauriRoot) {
-        $tauriFiles = @(Get-ChildItem -LiteralPath $tauriRoot -Recurse -File -ErrorAction SilentlyContinue | Where-Object {
-            @('.json', '.toml', '.rs', '.ts', '.js', '.txt', '.conf') -contains $_.Extension
-        })
-        foreach ($tf in $tauriFiles) {
-            $text = Get-Content -LiteralPath $tf.FullName -Raw -ErrorAction SilentlyContinue
-            if (($null -ne $text) -and $text.Contains('--disable-gpu')) {
-                $gpuConfig = $tf.FullName
-                break
-            }
-        }
-    }
-    if ($null -ne $gpuConfig) {
-        Write-Pass ("no-GPU WebView2 flag configured: " + $gpuConfig)
-    }
-    else {
-        Write-Fail 'apps/desktop-ui/src-tauri/ does not configure --disable-gpu'
     }
 }
 

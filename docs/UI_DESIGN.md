@@ -1,8 +1,8 @@
 # UI_DESIGN.md — vox-core 前端设计系统与 Radix UI 原语约束规范
 
-- **文档状态**：FROZEN（首席架构师定稿）
+- **文档状态**：FROZEN（2026-12-09 修订：解除 WebView2 软件渲染禁令，保留视觉系统与交互约束）
 - **适用范围**：`apps/desktop-ui/`（Tauri v2 + React + TypeScript + Tailwind CSS）
-- **核心前提**：WebView2 强制禁用 GPU 硬件加速（`--disable-gpu`），界面全程运行在纯 CPU 软件光栅化上；所有组件选型、交互原语与视觉特效必须同时满足**极致轻量、高克制美学与零游戏抢占**。
+- **核心前提**：WebView2 不再强制 `--disable-gpu`，允许硬件加速以获得消费级渲染质感；后台零显存由「退托盘 1 秒内销毁 WebView2」保证。视觉系统继续按 §2 / §3 锁定纯浅色实体声学桌面；所有组件选型与交互原语必须满足**极致轻量、高克制美学与零游戏抢占**。
 
 ---
 
@@ -108,11 +108,17 @@
 
 ---
 
-## 4. 无 GPU 软渲染性能铁律（保护游戏帧率）
+## 4. 前端资源与渲染性能铁律
 
-因为 WebView2 强制禁用 GPU 硬件加速（`--disable-gpu`），以下 CSS 与 React 模式**严格禁止**：
+WebView2 允许硬件加速（不再强制 `--disable-gpu`），视觉系统继续按 §2 / §3 锁定纯浅色实体声学桌面。以下资源规则仍强卡：
 
-1. **严禁大面积模糊与重滤镜**：禁止使用 `backdrop-filter: blur(...)`、`backdrop-blur-*`、大半径多层 `box-shadow` 与 CSS `filter: blur(...)`（纯 CPU 软光栅计算高斯模糊会瞬间拉爆主线程 CPU）。
-2. **克制过渡动效**：仅允许 `opacity`、`background-color`、`border-color`、`transform` 的短过渡（时长 `<= 120ms`）；禁止常驻旋转/呼吸/脉冲 CSS 无限循环动画。
+1. **视觉特效自由**：允许 CSS 阴影、渐变、半透明、`backdrop-filter` / 适度模糊与细腻过渡、微动效，不再作为门禁拦截项；若在弱 GPU 或软件回退环境出现明显开窗卡顿，由实现者提供无模糊 / 低阴影降级样式。
+2. **常驻装饰动画**：允许窗口可见期间的轻微动效，但禁止无限旋转 / 呼吸 / 脉冲等常驻动画；窗口隐藏、最小化或退托盘时必须全部停止。
 3. **30Hz 电平表零 React 重渲染**：来自 Named Pipe 的 `TelemetryTick` 严禁写入顶层 React Context / Root State。电平条必须是独立叶组件，通过 `useRef` 直接操作 DOM `barRef.current.style.transform = scaleX(...)`，保证开着界面也不消耗额外 CPU。
-4. **关窗即销毁 WebView**：点击关闭或最小化至托盘时，Tauri Rust 宿主直接调用窗口 `destroy()` 彻底释放 WebView2 进程，仅保留原生系统托盘菜单；再次点击托盘时重建窗口并通过 `GetSnapshot` 在 300ms 内恢复状态。
+4. **关窗即销毁 WebView**：点击关闭、最小化或隐藏至托盘时，Tauri Rust 宿主必须在 **1 秒内** 调用窗口 `destroy()` 彻底释放 WebView2 实例与前端进程，仅保留原生系统托盘菜单；再次点击托盘时重建窗口并通过 `GetSnapshot` 在 300ms 内恢复状态。
+
+---
+
+## 5. 修订说明
+
+- **2026-12-09（W2-00-UNBLOCK-GPU）**：删除 `--disable-gpu` 强制启动参数与 `backdrop-blur` / `backdrop-filter`、阴影、过渡时长禁令；允许 WebView2 硬件加速与消费级视觉特效，后台零显存改由「退托盘 1 秒内销毁 WebView2」保证。原 §2 纯浅色色彩 Token 与实体声学桌面、§3 全视口布局与顶部 3 标签页信息架构保持不变。

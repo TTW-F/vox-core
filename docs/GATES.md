@@ -17,12 +17,15 @@
 
 ### 1.1 Wave 2 前端门禁（Check 7，永久保留）
 
-Check 7 在 `apps/desktop-ui/package.json` 存在时自动激活；不存在时输出 `[SKIP]`，但检查项本身不得删除或弱化。四项规则与 `scripts/gate.ps1` 现行实现保持一致：
+Check 7 在 `apps/desktop-ui/package.json` 存在时自动激活；不存在时输出 `[SKIP]`，但检查项本身不得删除或弱化。三项规则与 `scripts/gate.ps1` 现行实现保持一致：
 
-1. **依赖黑名单**：`antd`、`@mui/*`、`@chakra-ui/*`、`@mantine/*`、`bootstrap`、`daisyui`、`element-*`、`framer-motion`、`gsap`、`lottie-web`、`three`、`@react-spring/*` 一律禁止声明。
-2. **源码违禁形态**：`src/**/*.ts`、`src/**/*.tsx` 中禁止出现 `<select`、`type="range"`、`window.confirm`、`window.alert`、`backdrop-blur`、`backdrop-filter`、`dark:`。
+1. **依赖黑名单（轻量化红线）**：`antd`、`@mui/*`、`@chakra-ui/*`、`@mantine/*`、`bootstrap`、`daisyui`、`element-*`、`framer-motion`、`gsap`、`lottie-web`、`three`、`@react-spring/*` 一律禁止声明。
+2. **源码违禁形态（交互与视觉硬约束）**：`src/**/*.ts`、`src/**/*.tsx` 中禁止出现 `<select`、`type="range"`、`window.confirm`、`window.alert`、`dark:`。阴影、模糊、渐变与过渡动画不再属于违禁形态。
 3. **Radix 原语强制存在**：`@radix-ui/react-tabs`、`@radix-ui/react-switch`、`@radix-ui/react-slider`、`@radix-ui/react-select`、`@radix-ui/react-dialog` 必须全部声明。
-4. **禁用前端 GPU 加速**：`apps/desktop-ui/src-tauri/` 必须显式配置 `--disable-gpu`，防止 WebView2 抢占独显上下文。
+
+> 渲染策略不再设门禁项：不再要求 `apps/desktop-ui/src-tauri/` 配置 `--disable-gpu`，WebView2 硬件加速与 CSS 阴影 / 模糊 / 细腻过渡均允许；后台零显存由 `INVARIANTS.md §5`「退托盘 1 秒内销毁 WebView2」约束。
+
+> 修订说明（2026-12-09）：W2-00-UNBLOCK-GPU 废除原第 4 项「禁用前端 GPU 加速」，并移除 `backdrop-blur` / `backdrop-filter` 两条 CSS 误杀规则；第 1–3 项中的依赖黑名单、Radix 原语、`dark:` 与交互形态校验原样保留，退出码语义不变。此为正式契约变更，非绕过门禁；除此之外 Check 7 检查项不得删除或弱化。
 
 ---
 
@@ -60,8 +63,9 @@ Check 7 在 `apps/desktop-ui/package.json` 存在时自动激活；不存在时�
 - **验收线**：
   - 裸管线降噪关闭（纯 Bypass）：**Median <= 45 ms，P95 <= 52 ms，underruns == 0，overruns == 0**。
   - 裸管线降噪开启（DeepFilterNet3，30 ms）：**Median <= 75 ms，P95 <= 85 ms，render_underruns 维持 23040 且不恶化**。
-  - AI 完整管线（均衡 120 ms 默认挡）：**Median <= 260 ms，P95 <= 300 ms，RTX 5060 Ti 占用 == 0%**。
-  - AI 完整管线（极速 40 ms 挡）：**Median <= 180 ms，P95 <= 220 ms，RTX 5060 Ti 占用 == 0%**。
+  - AI 完整管线（均衡 120 ms 默认挡）：**Median <= 260 ms，P95 <= 300 ms，默认 CPU 护航挡 RTX 5060 Ti 占用 == 0%**。
+  - AI 完整管线（极速 40 ms 挡）：**Median <= 180 ms，P95 <= 220 ms，默认 CPU 护航挡 RTX 5060 Ti 占用 == 0%**。
+  - 可选显卡加速挡（`GpuPreferred`，DirectML）：如实记录 GPU / 显存占用与游戏帧时间；不设 0 值红线，但不得引入可感知掉帧或额外爆音，且初始化失败必须回退 CPU 并保持上述 CPU 挡红线。
   - 本批次不改音频 I/O；现有 `bench-loopback` 的 `render_underruns = 23040` 在报告中标记为 `KNOWN_LIMITATION`，只要求 DeepFilterNet3 开/关延迟符合预期（约 +20–30 ms）且欠载数不恶化。专项根因排查另立 P1 `W2-IO-UNDERRUN`，不得用降噪指标掩盖。
 
 ---
@@ -74,6 +78,6 @@ Check 7 在 `apps/desktop-ui/package.json` 存在时自动激活；不存在时�
   3. Release 实测通过：`bench-dsp` P99 <= 1.5ms、`bench-loopback` 裸管线按 §3.2 现行红线（无降噪 <= 45ms、开降噪 <= 75ms）、`vc-inference` E-Core 亲和生效且 ORT 合成流式 200 块零报错、MeanVC 2 上游压测数据落盘并审计。
 - **Wave 2 封箱标准 (`W2-INT`)**：
   1. 完整 Tauri v2 浅色顶栏应用可运行，点击关闭退托盘后任务管理器确认 WebView2 进程消失且 `vc-engine.exe` 内存 <= 300MB。
-  2. 在真实游戏（高 GPU 负载）+ 语音软件中连续开黑 30 分钟：0 掉帧、0 崩溃、RTX 5060 Ti 变声进程占用 0%、切音色 < 100ms。
+  2. 在真实游戏（高 GPU 负载）+ 语音软件中连续开黑 30 分钟：0 掉帧、0 崩溃、默认 CPU 护航挡 RTX 5060 Ti 占用 ~0%、切音色 < 100ms；若启用显卡加速挡，需附实测占用与帧时间记录，且不得出现可感知掉帧。
 - **Wave 3 封箱标准 (`W3-INT`)**：
   1. 自有品牌 SYSVAD 虚拟麦克风安装/卸载干净，完成代码签名与反作弊兼容性回归。

@@ -1,12 +1,33 @@
 //! Streaming inference contracts frozen for Wave 1.
 
-/// Execution backend selection. Only CPU is allowed by invariant.
+/// Execution backend selection.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum InferenceBackend {
-    /// Pure CPU execution (mandatory default; the dGPU stays at 0%).
+    /// Pure CPU execution: the default, and the only mode that guarantees the
+    /// discrete GPU stays at ~0% / 0 MB.
     CpuOnly,
-    /// Reserved for future iGPU offload; never selected by default.
+    /// Opt-in GPU acceleration through the DirectML execution provider, which
+    /// covers both integrated and discrete adapters. Falls back to CPU when no
+    /// adapter is usable or initialization fails; never panics.
+    GpuPreferred,
+    /// Compatibility alias for [`Self::GpuPreferred`], kept so existing callers
+    /// and wire payloads keep compiling.
     AutoIgpu,
+}
+
+impl InferenceBackend {
+    /// Resolves legacy aliases to the canonical selection.
+    pub const fn canonical(self) -> Self {
+        match self {
+            Self::AutoIgpu => Self::GpuPreferred,
+            other => other,
+        }
+    }
+
+    /// Returns `true` only when the caller explicitly opted into GPU use.
+    pub const fn is_gpu_preferred(self) -> bool {
+        matches!(self.canonical(), Self::GpuPreferred)
+    }
 }
 
 // The frozen contract mandates an explicit `Default` impl; keep it even though
@@ -118,6 +139,18 @@ mod tests {
         assert_eq!(config.max_threads, 2);
         assert!(config.pin_efficiency_cores);
         assert_eq!(config.chunk_ms, 40);
+    }
+
+    #[test]
+    fn gpu_preferred_is_opt_in_and_auto_igpu_is_alias() {
+        assert_eq!(InferenceBackend::default(), InferenceBackend::CpuOnly);
+        assert!(!InferenceBackend::CpuOnly.is_gpu_preferred());
+        assert!(InferenceBackend::GpuPreferred.is_gpu_preferred());
+        assert_eq!(
+            InferenceBackend::AutoIgpu.canonical(),
+            InferenceBackend::GpuPreferred
+        );
+        assert!(InferenceBackend::AutoIgpu.is_gpu_preferred());
     }
 
     #[test]

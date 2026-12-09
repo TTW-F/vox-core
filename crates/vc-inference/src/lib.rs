@@ -7,8 +7,9 @@
 //!
 //! ## Invariant recap
 //!
-//! - Pure CPU execution only. No CUDA / DirectML / dGPU provider is ever registered;
-//!   the RTX 5060 Ti must stay at 0% load and 0 MB committed.
+//! - Default execution is pure CPU: no CUDA / DirectML / dGPU provider is
+//!   registered on the default path, so the RTX 5060 Ti stays at ~0% load and
+//!   0 MB committed. The opt-in `GpuPreferred` DirectML path lands separately.
 //! - Session, buffers and embeddings are constructed once, outside any real-time
 //!   callback. The allocation-free hot-path reference shape lives in
 //!   `vc-audio-io` / `vc-dsp`; this lane only owns initialization and inference.
