@@ -26,7 +26,7 @@ export function RenameVoiceDialog({ voice, onClose }: RenameVoiceDialogProps) {
       return;
     }
     const ok = await runCommand({ op: 'RenameVoice', voice_id: voice.voice_id, display_name: trimmed });
-    if (ok) pushToast({ tone: 'ok', title: '已重命名', description: trimmed });
+    if (ok) pushToast({ tone: 'ok', title: `已重命名为「${trimmed}」` });
     onClose();
   };
 

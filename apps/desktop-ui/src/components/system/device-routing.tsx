@@ -28,10 +28,12 @@ const RESPONSE_OPTIONS: PickerOption[] = [
 const CHUNK_MS: Record<ResponseMode, number> = { balanced: 120, fast: 40 };
 
 function toOption(endpoint: AudioEndpoint): PickerOption {
+  const role = endpoint.flow === 'Loopback' ? '环回' : endpoint.flow === 'Capture' ? '采集' : '播放';
+  const suffix = endpoint.flow === 'Loopback' ? '（环回）' : '';
   return {
     value: endpoint.id,
-    label: endpoint.is_default ? `${endpoint.name}（默认）` : endpoint.name,
-    meta: `${Math.round(endpoint.sample_rate / 1000)}k · ${endpoint.channels}ch`,
+    label: `${endpoint.name}${suffix}${endpoint.is_default ? '（默认）' : ''}`,
+    meta: `${role} · ${Math.round(endpoint.sample_rate / 1000)}k · ${endpoint.channels}ch`,
   };
 }
 
@@ -104,7 +106,9 @@ export function DeviceRouting() {
   const [responseMode, setResponseMode] = useState<ResponseMode>('balanced');
   if (snapshot === null) return null;
 
-  const captures = snapshot.endpoints.filter((endpoint) => endpoint.flow === 'Capture').map(toOption);
+  const captures = snapshot.endpoints
+    .filter((endpoint) => endpoint.flow === 'Capture' || endpoint.flow === 'Loopback')
+    .map(toOption);
   const renders = snapshot.endpoints.filter((endpoint) => endpoint.flow === 'Render').map(toOption);
   const aiVoice = snapshot.capabilities.ai_voice;
   const { inference, routing } = snapshot;
@@ -143,9 +147,9 @@ export function DeviceRouting() {
     const ok = await runCommand({ op: 'ListDevices' });
     setRefreshing(false);
     pushToast({
-      tone: ok ? 'info' : 'danger',
-      title: ok ? '设备列表已刷新' : '刷新失败',
-      description: ok ? '已重新扫描当前可用的音频设备' : undefined,
+      tone: ok ? 'ok' : 'danger',
+      title: ok ? '设备列表已更新' : '设备刷新失败',
+      description: ok ? undefined : '请检查设备连接后重试。',
     });
   };
 
@@ -172,16 +176,16 @@ export function DeviceRouting() {
       </div>
 
       <div className="mt-3 hidden min-h-0 flex-1 flex-wrap items-stretch gap-2 min-[860px]:flex min-[860px]:flex-nowrap">
-        <NodeShell code="IN" label="物理麦克风" icon={<Mic className="h-3.5 w-3.5" strokeWidth={1.75} />}>
+        <NodeShell code="IN" label="输入源" icon={<Mic className="h-3.5 w-3.5" strokeWidth={1.75} />}>
           <Picker
             value={routing.input_id}
             onValueChange={(value) => apply({ input_id: value })}
             options={captures}
-            ariaLabel="物理麦克风"
-            placeholder="选择麦克风"
+            ariaLabel="音频输入源"
+            placeholder="选择采集或环回"
             className="w-full"
           />
-          <p className="text-[10px] leading-snug text-ink-3">游戏耳机或桌面麦克风</p>
+          <p className="text-[10px] leading-snug text-ink-3">麦克风，或系统/软件环回</p>
         </NodeShell>
 
         <span className="hidden shrink-0 items-center self-center text-line-strong min-[860px]:flex" aria-hidden="true">
@@ -241,17 +245,20 @@ export function DeviceRouting() {
             <Gauge className="h-3 w-3 shrink-0" strokeWidth={1.75} />
             <span className="truncate">队友听到：{outputName ?? '未选择'}</span>
           </div>
+          <p className="text-[10px] leading-snug text-ink-3">
+            输出只列播放设备；声卡的 Input 是录音口，不能作为输出。
+          </p>
         </NodeShell>
       </div>
 
       <div className="mt-2 flex min-h-0 flex-1 flex-col gap-2 min-[860px]:hidden">
-        <NarrowNode label="物理麦克风" icon={<Mic className="h-3 w-3" strokeWidth={1.75} />}>
+        <NarrowNode label="输入源" icon={<Mic className="h-3 w-3" strokeWidth={1.75} />}>
           <Picker
             value={routing.input_id}
             onValueChange={(value) => apply({ input_id: value })}
             options={captures}
-            ariaLabel="物理麦克风"
-            placeholder="选择麦克风"
+            ariaLabel="音频输入源"
+            placeholder="选择采集或环回"
             className="w-full"
           />
         </NarrowNode>

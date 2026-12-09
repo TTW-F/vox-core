@@ -16,13 +16,13 @@ const DOT_TONE: Record<ConnectionState, string> = {
 function describeConnection(connection: ConnectionState): string {
   switch (connection) {
     case 'connecting':
-      return '正在连接 vc-engine';
+      return '正在连接变声引擎';
     case 'connected':
-      return '引擎运行中';
+      return '变声引擎运行中';
     case 'degraded':
-      return '引擎未就绪或音频流已停止';
+      return '变声引擎未就绪或音频流已停止';
     case 'fault':
-      return '引擎故障 · 查看页面提示';
+      return '变声引擎故障 · 详情见「设备与性能」';
   }
 }
 
@@ -60,7 +60,7 @@ export function TopBar() {
 
       <div className="ml-auto flex min-w-0 shrink-0 items-center gap-2">
         {offline && (
-          <Tooltip label="未连接 vc-engine · 启动引擎后重试" side="bottom">
+          <Tooltip label="变声引擎未连接 · 启动后再试" side="bottom">
             <span className="inline-flex h-6 items-center gap-1.5 rounded-full border border-line bg-raised px-2.5 text-[10px] leading-none font-medium text-ink-2">
               <span className="h-1.5 w-1.5 rounded-full bg-ink-3" />
               离线

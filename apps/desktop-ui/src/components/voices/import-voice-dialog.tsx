@@ -62,7 +62,7 @@ export function ImportVoiceDialog({ open, onOpenChange }: ImportVoiceDialogProps
     });
     setBusy(false);
     if (ok) {
-      pushToast({ tone: 'ok', title: `已创建音色「${trimmedName}」`, description: '提取完成，可直接点击启用' });
+      pushToast({ tone: 'ok', title: `音色「${trimmedName}」已创建`, description: '提取完成，可直接启用。' });
       onOpenChange(false);
     }
   };

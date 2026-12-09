@@ -48,19 +48,19 @@ export async function sendRequest(
   timeoutMs = REQUEST_TIMEOUT_MS,
 ): Promise<EngineResponse> {
   if (!hasTauri) {
-    throw new Error('当前页面未运行在 Tauri 桌面壳内，无法连接 vc-engine');
+    throw new Error('当前页面不在桌面应用中，无法连接本地变声引擎');
   }
   const { invoke } = await import('@tauri-apps/api/core');
   return withTimeout(
     invoke<EngineResponse>('engine_request', { request }),
-    'vc-engine 请求超时：命名管道没有响应',
+    '变声引擎响应超时',
     timeoutMs,
   );
 }
 
 /** Asks the Tauri host to spawn `vc-engine daemon` if it is not running. */
 export async function startEngineProcess(): Promise<string> {
-  if (!hasTauri) throw new Error('当前页面未运行在 Tauri 桌面壳内');
+  if (!hasTauri) throw new Error('当前页面不在桌面应用中');
   const { invoke } = await import('@tauri-apps/api/core');
   return invoke<string>('start_engine');
 }
@@ -121,7 +121,7 @@ export async function subscribeEvents(
       failures += 1;
       if (everConnected && failures >= 1 && !lost) {
         lost = true;
-        handler({ type: 'TransportLost', message: 'vc-engine 命名管道已断开，正在重连' });
+        handler({ type: 'TransportLost', message: '与变声引擎的连接已断开，正在重连' });
       }
     }
     if (!stopped) timer = setTimeout(() => void tick(), 33);
