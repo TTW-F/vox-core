@@ -23,6 +23,27 @@ use crate::wire::{WireCounters, WireVadState};
 mod ai;
 pub use ai::AiConfig;
 
+/// Optional Alpha neural runtime. Paths are local, gitignored assets; when the
+/// variables are absent the engine stays in pure-DSP mode.
+pub fn ai_config_from_env() -> Option<AiConfig> {
+    let dir = std::path::PathBuf::from(std::env::var_os("VOX_MEANVC2_DIR")?);
+    let speaker = std::path::PathBuf::from(std::env::var_os("VOX_MEANVC2_SPEAKER")?);
+    let model = std::env::var("VOX_MEANVC2_MODEL").unwrap_or_else(|_| "40ms".to_string());
+    let chunk_ms = if model == "120ms" { 120 } else { 40 };
+    let threads = std::env::var("VOX_MEANVC2_THREADS")
+        .ok()
+        .and_then(|value| value.parse::<usize>().ok())
+        .unwrap_or(2);
+    Some(AiConfig {
+        dir,
+        speaker,
+        model,
+        chunk_ms,
+        max_threads: threads.clamp(1, 2),
+        pin_efficiency_cores: false,
+    })
+}
+
 const VAD_SILENCE: u8 = 0;
 const VAD_SPEECH: u8 = 1;
 const VAD_HANGOVER: u8 = 2;

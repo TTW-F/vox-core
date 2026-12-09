@@ -5,7 +5,6 @@
 //! measured telemetry; every number surfaced to the UI is read from the
 //! streams, the DSP loop, or the process CPU counters.
 
-use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
@@ -14,7 +13,7 @@ use vc_audio_io::{AudioEndpointInfo, EndpointFlow};
 use vc_protocol::dsp::DspConfig;
 
 use crate::dsp_cell::DspConfigCell;
-use crate::runtime::{AiConfig, Runtime};
+use crate::runtime::{ai_config_from_env, AiConfig, Runtime};
 use crate::wire::{WireDspConfig, WireErr, WireEvent, WireInferenceConfig, WireOk, WireRequest};
 
 #[path = "daemon_route.rs"]
@@ -50,27 +49,6 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
-}
-
-/// Optional Alpha neural runtime. Paths are local, gitignored assets; when the
-/// variables are absent the engine stays in pure-DSP mode.
-fn ai_config_from_env() -> Option<AiConfig> {
-    let dir = PathBuf::from(std::env::var_os("VOX_MEANVC2_DIR")?);
-    let speaker = PathBuf::from(std::env::var_os("VOX_MEANVC2_SPEAKER")?);
-    let model = std::env::var("VOX_MEANVC2_MODEL").unwrap_or_else(|_| "40ms".to_string());
-    let chunk_ms = if model == "120ms" { 120 } else { 40 };
-    let threads = std::env::var("VOX_MEANVC2_THREADS")
-        .ok()
-        .and_then(|value| value.parse::<usize>().ok())
-        .unwrap_or(2);
-    Some(AiConfig {
-        dir,
-        speaker,
-        model,
-        chunk_ms,
-        max_threads: threads.clamp(1, 2),
-        pin_efficiency_cores: false,
-    })
 }
 
 pub struct Daemon {
