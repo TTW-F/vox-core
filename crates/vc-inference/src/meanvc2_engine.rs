@@ -200,6 +200,13 @@ impl MeanVc2OnnxConverter {
         frames.append(&mut self.fbank_frames);
         let bn_window = if self.chunk_frames == 12 { 19 } else { 11 };
         let bn_stride = if self.chunk_frames == 12 { 16 } else { 8 };
+        // Match run_rt.py: the FastU2++ relative offset must not grow without
+        // bound. Keep the cache-relative headroom (8 for 120 ms, 4 for 40 ms)
+        // so the next window still lands on the same absolute frame grid.
+        if self.asr_offset >= 4000 {
+            let cache_t = if self.chunk_frames == 12 { 8 } else { 4 };
+            self.asr_offset = cache_t.max(self.asr_offset - 4000);
+        }
         let mut bns: Vec<[f32; BN_DIM]> = Vec::new();
         let mut i = 0usize;
         while i + bn_window <= frames.len() {
@@ -244,6 +251,15 @@ impl MeanVc2OnnxConverter {
                 .copy_from_slice(&x[(frames - self.block_frames + f) * MEL_DIM..][..MEL_DIM]);
         }
         self.noise_cache = Some(next_noise);
+        // Match run_rt.py: after 4000 VC frames (40 s at 40 ms chunks), reset
+        // the DiT position and drop KV so the attention cache cannot grow
+        // without bound or index past the trained position range.
+        if self.vc_offset >= 4000 {
+            self.vc_offset = 0;
+            self.vc_steps = 0;
+            self.dit_k = std::array::from_fn(|_| Vec::new());
+            self.dit_v = std::array::from_fn(|_| Vec::new());
+        }
         let spk = self.spk;
         let first = self.vc_steps == 0;
         for step in 0..2 {

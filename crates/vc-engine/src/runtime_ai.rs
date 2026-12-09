@@ -15,7 +15,7 @@ use vc_protocol::audio::PREROLL_FRAMES_48K;
 use vc_protocol::audio::{RB_DSP_TO_INFER_SAMPLES, RB_INFER_TO_OUT_SAMPLES};
 use vc_protocol::dsp::VadState;
 
-use super::{Telemetry, VAD_SILENCE};
+use super::Telemetry;
 use crate::pipeline::{run_ai, AiContext};
 
 #[derive(Clone)]
@@ -75,7 +75,6 @@ pub(super) fn start(
     let ai_stop = stop.clone();
     let ai_fault = fault.clone();
     let ai_counters = counters.clone();
-    let post_bypass = Arc::clone(&bypass);
     let ai_bypass = bypass;
     let ai_thread = thread::Builder::new()
         .name("vox-engine-ai".to_string())
@@ -117,7 +116,6 @@ pub(super) fn start(
                 monitor_tx.as_mut(),
                 &post_telemetry,
                 &post_stop,
-                &post_bypass,
                 &post_counters,
             );
         })
@@ -263,36 +261,15 @@ fn post_loop(
     monitor_tx: Option<&mut Producer<f32>>,
     telemetry: &Telemetry,
     stop: &AtomicBool,
-    bypass: &AtomicBool,
     counters: &RtCounters,
 ) {
     let mut monitor_tx = monitor_tx;
     let mut sum = 0.0f64;
     let mut count = 0usize;
-    let mut gate = 1.0_f32;
-    let mut gate_target = 1.0_f32;
-    let mut gate_tick = 0usize;
     while !stop.load(Ordering::Relaxed) {
         match post_rx.pop() {
             Ok(sample) => {
-                gate_tick += 1;
-                if gate_tick >= 480 {
-                    gate_tick = 0;
-                    gate_target = if bypass.load(Ordering::Relaxed)
-                        || telemetry.vad_state.load(Ordering::Relaxed) != VAD_SILENCE
-                    {
-                        1.0
-                    } else {
-                        0.0
-                    };
-                }
-                let coeff = if gate_target > gate {
-                    1.0 / 240.0
-                } else {
-                    1.0 / 480.0
-                };
-                gate += (gate_target - gate) * coeff;
-                let limited = soft_limit(sample) * gate;
+                let limited = soft_limit(sample);
                 if render_tx.push(limited).is_err() {
                     counters.add_overruns(1);
                 }

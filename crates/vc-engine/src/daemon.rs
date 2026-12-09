@@ -94,9 +94,20 @@ impl Daemon {
             },
         };
         let active_voice = ai.as_ref().map(|_| "builtin-meanvc2".to_string());
+        let dsp_default = if ai.is_some() {
+            // MeanVC2 was trained on raw 16 kHz speech. DFN3 residual musical
+            // noise is then re-synthesised by the vocoder, so AI mode starts
+            // from the raw signal; the UI can still opt into denoise.
+            DspConfig {
+                denoise_enabled: false,
+                ..DspConfig::default()
+            }
+        } else {
+            DspConfig::default()
+        };
         Arc::new(Self {
             endpoints: Mutex::new(endpoints),
-            dsp: Arc::new(DspConfigCell::new(DspConfig::default())),
+            dsp: Arc::new(DspConfigCell::new(dsp_default)),
             inference: Mutex::new(inference),
             ai,
             voices: Mutex::new(voice_store::load()),
@@ -243,6 +254,14 @@ impl Daemon {
             self.ai.clone().map(|mut config| {
                 if let Some(speaker) = lock(&self.speaker_override).clone() {
                     config.speaker = speaker;
+                }
+                let wanted = if lock(&self.inference).chunk_ms >= 120 {
+                    "120ms"
+                } else {
+                    "40ms"
+                };
+                if config.supports_model(wanted) {
+                    config = config.with_model(wanted);
                 }
                 config
             })

@@ -82,20 +82,25 @@ fn ai_config(dir: std::path::PathBuf, speaker: std::path::PathBuf) -> AiConfig {
 }
 
 impl AiConfig {
-    fn with_model(mut self, model: &str) -> Self {
+    pub(crate) fn with_model(mut self, model: &str) -> Self {
         self.model = model.to_string();
         self.chunk_ms = if model == "120ms" { 120 } else { 40 };
         self
     }
+
+    pub(crate) fn supports_model(&self, model: &str) -> bool {
+        self.dir.join(format!("dit_{model}_first.onnx")).is_file()
+            && self.dir.join(format!("vocos_head_{model}.onnx")).is_file()
+    }
 }
 
 fn installed_model(dir: &std::path::Path) -> Option<&'static str> {
-    if dir.join("dit_40ms_first.onnx").is_file() && dir.join("vocos_head_40ms.onnx").is_file() {
-        Some("40ms")
-    } else if dir.join("dit_120ms_first.onnx").is_file()
-        && dir.join("vocos_head_120ms.onnx").is_file()
-    {
+    if dir.join("dit_120ms_first.onnx").is_file() && dir.join("vocos_head_120ms.onnx").is_file() {
         Some("120ms")
+    } else if dir.join("dit_40ms_first.onnx").is_file()
+        && dir.join("vocos_head_40ms.onnx").is_file()
+    {
+        Some("40ms")
     } else {
         None
     }
