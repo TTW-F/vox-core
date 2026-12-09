@@ -184,6 +184,9 @@ impl Daemon {
     }
 
     fn restart_runtime(&self) {
+        if self.state.load(Ordering::Relaxed) != STATE_RUNNING {
+            return;
+        }
         let (input, output, monitor) = self.routing();
         if let (Some(input), Some(output)) = (input, output) {
             if let Err(error) = self.start_runtime(&input, &output, monitor.as_deref()) {
@@ -394,6 +397,9 @@ impl Daemon {
             }
             WireRequest::UpdateDspConfig { config } => {
                 self.update_dsp(config);
+                if self.ai.is_some() {
+                    self.restart_runtime();
+                }
                 Ok(WireOk::new(self.snapshot()))
             }
             WireRequest::UpdateInferenceConfig { config } => {
@@ -420,6 +426,9 @@ impl Daemon {
             }
             WireRequest::SetBypass { enabled } => {
                 self.set_bypass(enabled);
+                if self.ai.is_some() {
+                    self.restart_runtime();
+                }
                 Ok(WireOk::new(self.snapshot()))
             }
             WireRequest::SetHotkeys { .. } => Err(WireErr::new(
