@@ -132,11 +132,16 @@ impl Runtime {
     ) -> Result<Self, String> {
         let cfg = dsp.load();
         let pipeline = build_pipeline(&cfg).map_err(|error| format!("构建 DSP 链失败：{error}"))?;
-        let ai_prime_ms = if ai_config.is_some() {
-            200
+        let want_ai = ai_config.is_some() && !bypass.load(Ordering::Relaxed);
+        let ai_converter = if want_ai {
+            let config = ai_config
+                .as_ref()
+                .ok_or_else(|| "AI 配置缺失".to_string())?;
+            Some(ai::build_converter(config)?)
         } else {
-            RENDER_PRIME_MS
+            None
         };
+        let ai_prime_ms = if want_ai { 200 } else { RENDER_PRIME_MS };
 
         let capture = open(input.clone()).map_err(|error| format!("打开输入设备失败：{error}"))?;
         let render = open(output.clone()).map_err(|error| format!("打开输出设备失败：{error}"))?;
@@ -198,38 +203,19 @@ impl Runtime {
         let worker_stop = Arc::clone(&stop);
         let mut workers = Vec::new();
         let mut ai_counters = None;
-        if let Some(config) = ai_config {
-            if !bypass.load(Ordering::Relaxed) {
-                let session = ai::start(
-                    capture_rx,
-                    render_tx,
-                    monitor_tx,
-                    pipeline,
-                    cfg,
-                    Arc::clone(&telemetry),
-                    Arc::clone(&stop),
-                    config,
-                )?;
-                workers = session.workers;
-                ai_counters = Some(session.counters);
-            } else {
-                let worker = thread::Builder::new()
-                    .name("vox-engine-dsp".to_string())
-                    .spawn(move || {
-                        process_loop(
-                            capture_rx,
-                            render_tx,
-                            monitor_tx,
-                            pipeline,
-                            dsp,
-                            bypass,
-                            worker_stop,
-                            worker_telemetry,
-                        );
-                    })
-                    .map_err(|error| format!("启动 DSP 线程失败：{error}"))?;
-                workers.push(worker);
-            }
+        if let (Some(_config), Some(converter)) = (ai_config, ai_converter) {
+            let session = ai::start(
+                capture_rx,
+                render_tx,
+                monitor_tx,
+                pipeline,
+                cfg,
+                Arc::clone(&telemetry),
+                Arc::clone(&stop),
+                converter,
+            )?;
+            workers = session.workers;
+            ai_counters = Some(session.counters);
         } else {
             let worker = thread::Builder::new()
                 .name("vox-engine-dsp".to_string())

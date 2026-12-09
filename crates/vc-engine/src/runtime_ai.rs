@@ -41,9 +41,8 @@ pub(super) fn start(
     cfg: vc_protocol::dsp::DspConfig,
     telemetry: Arc<Telemetry>,
     stop: Arc<AtomicBool>,
-    config: AiConfig,
+    converter: Box<dyn VoiceConverter>,
 ) -> Result<AiSession, String> {
-    let converter = build_converter(&config)?;
     let counters = Arc::new(RtCounters::new());
     let fault = Arc::new(AtomicBool::new(false));
     let ai_chunks = Arc::new(AtomicU32::new(0));
@@ -124,7 +123,7 @@ pub(super) fn start(
     Ok(AiSession { workers, counters })
 }
 
-fn build_converter(config: &AiConfig) -> Result<Box<dyn VoiceConverter + Send>, String> {
+pub(super) fn build_converter(config: &AiConfig) -> Result<Box<dyn VoiceConverter + Send>, String> {
     let model = if config.model == "120ms" {
         "120ms"
     } else {
