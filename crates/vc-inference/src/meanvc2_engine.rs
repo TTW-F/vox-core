@@ -247,8 +247,8 @@ impl MeanVc2OnnxConverter {
         let spk = self.spk;
         let first = self.vc_steps == 0;
         for step in 0..2 {
-            let t_val = if step == 0 { 1.0_f32 } else { 0.0 };
-            let r_val = 0.0_f32;
+            let t_val = 1.0_f32 - 0.5 * step as f32;
+            let r_val = (t_val - 0.5_f32).max(0.0);
             let (u, next_k, next_v) = if first {
                 self.run_dit_first(&x, cond, &spk, t_val, r_val)?
             } else {
