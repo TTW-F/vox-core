@@ -184,7 +184,9 @@ impl Runtime {
 
         let capture_period = capture.metrics().negotiated_period_ms;
         let render_period = render.metrics().negotiated_period_ms;
-        let ai_latency = ai_config.as_ref().map_or(0.0, |config| config.chunk_ms as f32);
+        let ai_latency = ai_config
+            .as_ref()
+            .map_or(0.0, |config| config.chunk_ms as f32);
         // WASAPI period on both directions plus one 10 ms DSP frame and the
         // render cushion. AI mode adds the configured neural chunk.
         let latency_ms =
@@ -274,11 +276,10 @@ impl Runtime {
                 .ai_counters
                 .as_ref()
                 .map_or(0, |counters| counters.overruns());
-        counters.underruns = counters.underruns
-            + self
-                .ai_counters
-                .as_ref()
-                .map_or(0, |counters| counters.underruns());
+        counters.underruns += self
+            .ai_counters
+            .as_ref()
+            .map_or(0, |counters| counters.underruns());
         counters
     }
 

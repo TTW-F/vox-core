@@ -61,16 +61,7 @@ pub fn run(args: SpeechArgs<'_>) -> i32 {
             return 1;
         }
     };
-    let loopback = match device::loopback_view(std::slice::from_ref(&render))
-        .into_iter()
-        .next()
-    {
-        Some(info) => info,
-        None => {
-            println!("bench-speech could not build a loopback view");
-            return 1;
-        }
-    };
+    let loopback = device::loopback_view(&render);
 
     let cfg = DspConfig {
         denoise_enabled: args.denoise,
@@ -250,7 +241,9 @@ pub fn run(args: SpeechArgs<'_>) -> i32 {
         Ok(Ok(samples)) => samples,
         _ => Vec::new(),
     };
-    let peak = samples.iter().fold(0.0f32, |acc, value| acc.max(value.abs()));
+    let peak = samples
+        .iter()
+        .fold(0.0f32, |acc, value| acc.max(value.abs()));
     let rms = if samples.is_empty() {
         0.0
     } else {
@@ -262,10 +255,7 @@ pub fn run(args: SpeechArgs<'_>) -> i32 {
         return 1;
     }
 
-    let ai_ok = match ai_join {
-        Some(ok) => ok,
-        None => true,
-    };
+    let ai_ok = ai_join.unwrap_or(true);
     println!(
         "bench-speech mode={} source={} seconds={} captured_s={:.3} samples={} peak={peak:.4} rms={rms:.4} zero_runs={zero_runs} sent_frames={} ai_chunks={} feed_drops={} render_overruns={} render_underruns={} loop_overruns={} loop_underruns={} pipeline_overruns={} fault={} wav={}",
         if ai_enabled { "ai" } else { "bypass" },

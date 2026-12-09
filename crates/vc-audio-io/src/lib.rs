@@ -1,8 +1,9 @@
-//! Low-latency WASAPI capture / render / loopback I/O for the vox-core engine.
+//! Low-latency cpal capture / render / loopback I/O for the vox-core engine.
 //!
-//! Wave 1 lane A. The streaming thread only touches preallocated buffers,
-//! atomic counters and an SPSC ring; COM setup, resampler construction and all
-//! buffer allocation happen once at stream open time.
+//! Wave 2 lane P0. cpal owns device discovery, WASAPI shared-mode stream
+//! lifecycle and loopback; this crate only moves interleaved device packets
+//! into / out of the mono 48 kHz SPSC rings. Buffer allocation and resampler
+//! construction happen once at stream open time.
 //!
 //! Contract types and constants are consumed directly from `vc-protocol`;
 //! W1-INT removed the temporary local mirror so the frozen protocol stays the

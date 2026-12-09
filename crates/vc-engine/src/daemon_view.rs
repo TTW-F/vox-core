@@ -161,7 +161,7 @@ impl Daemon {
                 efficiency_cores_pinned: self
                     .ai
                     .as_ref()
-                    .map_or(false, |config| config.pin_efficiency_cores),
+                    .is_some_and(|config| config.pin_efficiency_cores),
                 dgpu_pct: 0.0,
                 dgpu_vram_mb: 0,
             },

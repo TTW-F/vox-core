@@ -125,6 +125,7 @@
   - DirectML 的算子覆盖与性能因厂商驱动而异；必须在启动时探测并回退，能力位与遥测需如实上报「请求挡位 / 实际生效挡位」。
   - 前端获得硬件加速后开窗质感提升；退托盘销毁机制成为后台零显存的唯一保障，任何延后销毁都视为违反 `INVARIANTS.md §5`。
 - **取代关系**：本条取代 ADR-001 中「WebView2 禁用 GPU 加速」、ADR-007 中以纯 CPU 软件渲染为前提的 GPU 论证及 `backdrop-blur` 禁令；ADR-007 的 Radix 强制、重型库禁令、30Hz 遥测约束与纯浅色视觉体系继续有效。ADR-004 的「MeanVC 2 默认 CPU」不变，DirectML 仅为可选加速路径。
+
 ## ADR-008：40ms 竞技默认挡 + 120ms 省电挡；Vocos 只导神经网络骨架，ISTFT 在 Rust 侧纯数学实现；WavLM 永不进入常驻引擎
 
 > 历史记录：本条的「40ms 默认挡」已被 W2-ALPHA-SHIP 修订为「120ms 均衡默认、40ms 极速可选」；保留原文以追溯 W1-D 决策。
@@ -137,3 +138,20 @@
   4. DiT 的 4 个 KV-Cache 阶段图按需懒加载，同一时刻只驻留一个阶段 session；首包图完成首步后立即释放，以守住 300MB 常驻内存红线。
 - **后果**：40ms 纯 Rust+ONNX 管线在 2 颗 E-Core 上 RTF 约 0.24（稳态）、常驻内存约 220MB、显存 0MB；120ms 仅作可选高音质挡。代价是 40ms 首包需累计 160ms 分析窗，端到端延迟验收必须按“稳态 + AI 队列”口径单独测量。
 - **门禁落点**：`git ls-files` 零 `.pt/.pth/.onnx/.wav`；`scripts/gate.ps1` 7/7。
+
+---
+
+## ADR-013：音频 I/O 迁移到 cpal，路由只拦同 ID 自激
+
+- **背景**：Wave 1 的 `vc-audio-io` 直接手写 COM vtable（`IMMDeviceEnumerator` / `IAudioClient3` / 事件句柄），设备枚举、MixFormat 与共享流生命周期全部耦合在自研代码里。Voicemeeter 的 2.667 ms tick 与 10 ms DSP 块叠加时，任何事件循环/缓冲实现偏差都会放大成插零、声码器电音或设备兼容故障；同时输入只认 `Capture` 端点，用户无法把任意 Render 的 Loopback 视图接回引擎。
+- **决策**：
+  1. 设备枚举、共享流打开、Loopback 采集全部交给 `cpal 0.18.2`：`DeviceId` 作为持久化与 IPC 的稳定 ID；对 Render 设备调用 `build_input_stream` 由 cpal 原生加 `AUDCLNT_STREAMFLAGS_LOOPBACK`；移除 `windows` crate 的 COM 音频依赖。
+  2. 输入源 = 全部 `Capture` + 全部 `Render` 的 `Loopback` 视图；输出目标/耳返 = 全部 `Render`。任意跨端点组合放行，包括 `B1 → AUX Input` 等跨总线跳线。
+  3. 唯一硬拦截：`input.flow == Loopback && input.id == output.id` 的同端点自环（数学上必然 100% 数字自激）。禁止任何“同族设备/虚拟声卡”启发式拦截；输出等于系统默认播放设备时只记录可忽略警告。
+  4. 启动固定 `Stopped`：已持久化的有效路由在用户显式启动时按原样打开；目标离线/不存在直接报错并停留 `Stopped`，严禁静默回退默认端点或冷启动自动拉流。持久化文件 `%LOCALAPPDATA%\vox-core\routing.json`。
+  5. 渲染环在开流前预填充 30 ms 静音水垫，吸收共享引擎周期与 10 ms DSP 块节拍差；直通路径（Bypass + 降噪关）跳过 VAD 门控与 40 ms Pre-Roll 重复注入。
+- **后果**：
+  - `bench-tap` 5 s 直通抓包达到 tap1 == tap2、0 削波、活跃段 0 零值断层、活跃 xrun 0；Loopback 路由可由 UI/CLI 自由选择。
+  - cpal 的 10 ms 共享缓冲 + 30 ms 水垫使 `bench-loopback` 的旧 50/80 ms 内部预算仍 FAIL（降噪关实测 P95 约 163 ms，降噪开 P95 约 174 ms），但满足 ADR-010 的 300 ms 端到端红线；该差异作为 HIL 已知限制记录，后续在 W2-ALPHA-INTEGRATE 用真变声链路复测。
+  - v1.0 不再自研 SYSVAD 虚拟麦克风驱动，统一复用现有虚拟声卡或商业授权；ASIO 移入 Backlog。自研驱动仅保留为 v2+ 的独立分支预研，不阻塞 Wave 2。
+- **取代关系**：本条取代 ADR-002 中“必须由自研 `IAudioClient3` 事件流承载采集/渲染”的实现约束；ADR-002 的“禁止 Exclusive Mode、锁定 Shared Mode”仍然有效。ADR-003 的“端点无关、不硬编码 VB-Cable”继续有效，并扩展到 Loopback 输入。

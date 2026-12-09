@@ -1,5 +1,5 @@
-//! `vc-engine daemon`: real WASAPI audio session, shared state, and command
-//! handling for the Tauri control shell.
+//! `vc-engine daemon`: real audio session, shared state, and command handling
+//! for the Tauri control shell.
 //!
 //! Audio never leaves this process. The pipe only carries a snapshot and
 //! measured telemetry; every number surfaced to the UI is read from the
@@ -17,6 +17,8 @@ use crate::dsp_cell::DspConfigCell;
 use crate::runtime::{AiConfig, Runtime};
 use crate::wire::{WireDspConfig, WireErr, WireEvent, WireInferenceConfig, WireOk, WireRequest};
 
+#[path = "daemon_route.rs"]
+mod daemon_route;
 #[path = "daemon_run.rs"]
 mod daemon_run;
 #[path = "daemon_view.rs"]
@@ -198,19 +200,37 @@ impl Daemon {
     ) -> Result<(), WireErr> {
         self.stop_runtime();
         self.state.store(STATE_STARTING, Ordering::Relaxed);
+        // Record the explicit selection immediately so a rejected start still
+        // shows the user what was attempted instead of a mysterious blank.
+        self.set_routing(
+            Some(input_id.to_string()),
+            Some(output_id.to_string()),
+            monitor_id.map(str::to_string),
+        );
 
         let endpoints = self.devices();
         let input = endpoints
             .iter()
-            .find(|endpoint| endpoint.id == input_id && endpoint.flow == EndpointFlow::Capture)
+            .find(|endpoint| {
+                endpoint.id == input_id
+                    && matches!(
+                        endpoint.flow,
+                        EndpointFlow::Capture | EndpointFlow::Loopback
+                    )
+            })
             .cloned()
-            .ok_or_else(|| WireErr::new("INPUT_NOT_FOUND", format!("找不到输入设备 {input_id}")))?;
+            .ok_or_else(|| {
+                self.fail_route("INPUT_NOT_FOUND", format!("找不到音频输入源 {input_id}"))
+            })?;
         let output = endpoints
             .iter()
             .find(|endpoint| endpoint.id == output_id && endpoint.flow == EndpointFlow::Render)
             .cloned()
             .ok_or_else(|| {
-                WireErr::new("OUTPUT_NOT_FOUND", format!("找不到输出设备 {output_id}"))
+                self.fail_route(
+                    "OUTPUT_NOT_FOUND",
+                    format!("找不到音频输出目标 {output_id}"),
+                )
             })?;
         let monitor = match monitor_id {
             Some(id) => Some(
@@ -219,12 +239,17 @@ impl Daemon {
                     .find(|endpoint| endpoint.id == id && endpoint.flow == EndpointFlow::Render)
                     .cloned()
                     .ok_or_else(|| {
-                        WireErr::new("MONITOR_NOT_FOUND", format!("找不到耳返设备 {id}"))
+                        self.fail_route("MONITOR_NOT_FOUND", format!("找不到耳返设备 {id}"))
                     })?,
             ),
             None => None,
         };
 
+        if let Err(error) = daemon_route::validate_route(&input, &output) {
+            self.set_fault(error.code.clone(), error.message.clone());
+            self.state.store(STATE_STOPPED, Ordering::Relaxed);
+            return Err(error);
+        }
         let ai = if lock(&self.inference).model == crate::wire::WireModelKind::MeanVc2 {
             self.ai.clone()
         } else {
@@ -249,11 +274,13 @@ impl Daemon {
                 *lock(&self.last_frame_at) = Instant::now();
                 self.clear_fault();
                 self.state.store(STATE_RUNNING, Ordering::Relaxed);
+                self.persist_routing();
                 Ok(())
             }
             Err(message) => {
-                self.set_fault("AUDIO_OPEN_FAILED", message.clone());
-                Err(WireErr::new("AUDIO_OPEN_FAILED", message))
+                // An offline or busy device is a hard error: the engine stays
+                // stopped and never substitutes a different endpoint.
+                Err(self.fail_route("AUDIO_OPEN_FAILED", message))
             }
         }
     }
@@ -351,10 +378,16 @@ impl Daemon {
                 monitor_id,
             } => {
                 let input = input_id.ok_or_else(|| {
-                    WireErr::new("INPUT_NOT_FOUND", "SelectEndpoints 缺少 input_id")
+                    self.fail_route(
+                        "INPUT_NOT_FOUND",
+                        "SelectEndpoints 缺少 input_id".to_string(),
+                    )
                 })?;
                 let output = output_id.ok_or_else(|| {
-                    WireErr::new("OUTPUT_NOT_FOUND", "SelectEndpoints 缺少 output_id")
+                    self.fail_route(
+                        "OUTPUT_NOT_FOUND",
+                        "SelectEndpoints 缺少 output_id".to_string(),
+                    )
                 })?;
                 self.start_runtime(&input, &output, monitor_id.as_deref())?;
                 Ok(WireOk::new(self.snapshot()))

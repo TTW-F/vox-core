@@ -71,20 +71,18 @@ fn main() -> ExitCode {
             let denoise = !args.iter().any(|arg| arg == "--no-denoise");
             let meanvc2_dir = parse_value(&args, "--meanvc2-dir");
             let speaker_bin = parse_value(&args, "--speaker-bin");
-            let meanvc2_model = parse_value(&args, "--meanvc2-model")
-                .unwrap_or_else(|| "120ms".to_string());
-            ExitCode::from(
-                bench_speech::run(bench_speech::SpeechArgs {
-                    device_substr: device.as_deref(),
-                    source_f32: &source,
-                    seconds,
-                    out_wav: &out,
-                    denoise,
-                    meanvc2_dir: meanvc2_dir.as_deref(),
-                    speaker_bin: speaker_bin.as_deref(),
-                    meanvc2_model: &meanvc2_model,
-                }) as u8,
-            )
+            let meanvc2_model =
+                parse_value(&args, "--meanvc2-model").unwrap_or_else(|| "120ms".to_string());
+            ExitCode::from(bench_speech::run(bench_speech::SpeechArgs {
+                device_substr: device.as_deref(),
+                source_f32: &source,
+                seconds,
+                out_wav: &out,
+                denoise,
+                meanvc2_dir: meanvc2_dir.as_deref(),
+                speaker_bin: speaker_bin.as_deref(),
+                meanvc2_model: &meanvc2_model,
+            }) as u8)
         }
         _ => {
             println!("vc-engine {}", env!("CARGO_PKG_VERSION"));

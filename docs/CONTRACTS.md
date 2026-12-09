@@ -250,3 +250,12 @@ pub trait VoiceConverter: Send {
   "hotkey": "Ctrl+Alt+1"
 }
 ```
+
+## 5. 音频路由纪律（W2-P0-CPAL-CLEAN 冻结）
+
+1. **端点 ID**：统一使用 `cpal::DeviceId` 的字符串形式，WASAPI 下形如 `wasapi:{0.0.1.00000000}.{guid}`；持久化与 `SelectEndpoints` 均以此为准，禁止再用裸 GUID 或名称做唯一键。
+2. **合法输入源**：`flow == Capture`（物理/虚拟采集）或 `flow == Loopback`（任意 Render 端点的环回视图）。**合法输出目标 / 耳返**：`flow == Render`。
+3. **放行规则**：任意 `Capture | Loopback → Render` 组合一律放行，包括 Voicemeeter / Sonar / VB-Cable 各总线之间的串联跳线。严禁任何“同族设备/虚拟声卡”启发式硬拦截。
+4. **唯一硬拒绝**：`input.flow == Loopback && input.id == output.id`，返回 `ROUTE_SELF_LOOP`；其余组合不得以“可能成环/串音”为由拒绝启动。输出等于系统默认播放设备时仅记录可忽略警告。
+5. **启动与持久化**：引擎冷启动固定 `Stopped`；`SelectEndpoints` 是唯一显式启动入口。指定 ID 不存在或打开失败必须返回 `INPUT_NOT_FOUND` / `OUTPUT_NOT_FOUND` / `AUDIO_OPEN_FAILED` 并停留 `Stopped`，严禁回退默认端点或自动拉流。成功路由写入 `%LOCALAPPDATA%\vox-core\routing.json`，下次启动只恢复选择、不自动运行。
+6. **文案**：文档、日志与 UI 统一使用「音频输入源」/「音频输出目标」/「本地耳返」，列表标注 `[采集]` / `[环回]` / `[播放]`。

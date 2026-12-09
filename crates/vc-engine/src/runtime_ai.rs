@@ -10,9 +10,7 @@ use std::thread::{self, JoinHandle};
 use rtrb::{Consumer, Producer, RingBuffer};
 use vc_audio_io::RtCounters;
 use vc_dsp::{DspPipeline, FrameAssembler, RateConverter, DSP_FRAME_SAMPLES};
-use vc_inference::{
-    MeanVc2OnnxConverter, MeanVc2Options, MeanVc2Paths, VoiceConverter,
-};
+use vc_inference::{MeanVc2OnnxConverter, MeanVc2Options, MeanVc2Paths, VoiceConverter};
 use vc_protocol::audio::{RB_DSP_TO_INFER_SAMPLES, RB_INFER_TO_OUT_SAMPLES};
 use vc_protocol::dsp::VadState;
 
@@ -34,6 +32,7 @@ pub(super) struct AiSession {
     pub counters: Arc<RtCounters>,
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) fn start(
     mut capture_rx: Consumer<f32>,
     render_tx: Producer<f32>,
@@ -126,7 +125,11 @@ pub(super) fn start(
 }
 
 fn build_converter(config: &AiConfig) -> Result<Box<dyn VoiceConverter + Send>, String> {
-    let model = if config.model == "120ms" { "120ms" } else { "40ms" };
+    let model = if config.model == "120ms" {
+        "120ms"
+    } else {
+        "40ms"
+    };
     let stages = vec![
         Path::new(&config.dir).join(format!("dit_{model}_stream_s0.onnx")),
         Path::new(&config.dir).join(format!("dit_{model}_stream_s1.onnx")),
@@ -145,8 +148,8 @@ fn build_converter(config: &AiConfig) -> Result<Box<dyn VoiceConverter + Send>, 
     };
     let mut converter = MeanVc2OnnxConverter::new(&paths, &options)
         .map_err(|error| format!("加载 MeanVC2 模型失败：{error}"))?;
-    let bytes = std::fs::read(&config.speaker)
-        .map_err(|error| format!("读取音色嵌入失败：{error}"))?;
+    let bytes =
+        std::fs::read(&config.speaker).map_err(|error| format!("读取音色嵌入失败：{error}"))?;
     if bytes.len() % 4 != 0 {
         return Err("音色嵌入长度不是 4 的倍数".to_string());
     }
@@ -162,6 +165,7 @@ fn build_converter(config: &AiConfig) -> Result<Box<dyn VoiceConverter + Send>, 
     Ok(Box::new(converter))
 }
 
+#[allow(clippy::too_many_arguments)]
 fn pre_loop(
     capture: &mut Consumer<f32>,
     mut ai_tx: Producer<f32>,
@@ -218,7 +222,6 @@ fn pre_loop(
     }
 }
 
-
 fn post_loop(
     mut post_rx: Consumer<f32>,
     mut render_tx: Producer<f32>,
@@ -256,7 +259,11 @@ fn post_loop(
     }
 }
 
-fn downsample(pipeline: &mut DspPipeline, input: &[f32; DSP_FRAME_SAMPLES], out: &mut [f32; 160]) -> bool {
+fn downsample(
+    pipeline: &mut DspPipeline,
+    input: &[f32; DSP_FRAME_SAMPLES],
+    out: &mut [f32; 160],
+) -> bool {
     pipeline.resampler().downsample_frame(input, out).is_ok()
 }
 

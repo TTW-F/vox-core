@@ -8,7 +8,7 @@ Windows 游戏开黑实时变声器：无界面后台守护进程 `vc-engine` + 
 | 路径 | 职责 |
 | --- | --- |
 | `crates/vc-protocol` | 跨模块冻结契约（音频 / DSP / 推理 / 控制面） |
-| `crates/vc-audio-io` | WASAPI 采集、输出、环回与重采样 |
+| `crates/vc-audio-io` | cpal WASAPI 采集、输出、环回与重采样 |
 | `crates/vc-dsp` | RNNoise、VAD 休眠门控、SOLA、特效链 |
 | `crates/vc-inference` | CPU-only ONNX Runtime 流式推理与 E-Core 亲和 |
 | `crates/vc-engine` | 守护进程入口与线程编排 |

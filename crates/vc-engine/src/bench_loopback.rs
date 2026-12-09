@@ -105,14 +105,7 @@ pub fn run(
         }
     };
 
-    let loopback_view = device::loopback_view(std::slice::from_ref(&render));
-    let loopback_info = match loopback_view.into_iter().next() {
-        Some(info) => info,
-        None => {
-            println!("bench-loopback could not build a loopback view");
-            return 1;
-        }
-    };
+    let loopback_info = device::loopback_view(&render);
     let mut loopback_handle = match stream::open(loopback_info) {
         Ok(handle) => handle,
         Err(error) => {
@@ -152,8 +145,7 @@ pub fn run(
     let prime_target = if ai_enabled {
         RB_INFER_TO_OUT_SAMPLES * 2
     } else {
-        ((render_handle.metrics().sample_rate as u64
-            * vc_audio_io::stream::RENDER_PRIME_MS as u64
+        ((render_handle.metrics().sample_rate as u64 * vc_audio_io::stream::RENDER_PRIME_MS as u64
             / 1000) as usize)
             .min(RB_INFER_TO_OUT_SAMPLES)
     };

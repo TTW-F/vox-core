@@ -9,7 +9,7 @@
 | --- | --- | --- | --- | --- |
 | Wave 1 | 核心引擎闭环与硬件基线（M1 + M2 底座一次性打通） | 锁死全部 M1/M2 Rust 依赖与 `vc-protocol` 音频/DSP/推理契约；建 3 个 Worktree | Lane A `w1/audio-io`：WASAPI 采集/输出/环回 + 重采样；Lane B `w1/dsp-core`：480 帧拼装 + RNNoise + VAD 休眠/预缓冲 + SOLA + 对讲机/限幅；Lane C `w1/infer-core`：ort 流式推理封装 + 265K E-Core 亲和性 + MeanVC 2 导出与压测脚本 | 合流 3 分支 → 总装 `vc-engine` 4 线程无锁引擎 → 真机延迟/CPU/0% 独显压测 → 清理 Worktree |
 | Wave 2 | 完整产品形态（后台常驻服务 + Tauri 极简控制端 + 音色管线） | 锁死 Named Pipe IPC 协议、全局热键契约与音色资产清单 Schema；建 3 个 Worktree | Lane A `w2/engine-daemon`：Named Pipe 服务 + 全局热键 + 托盘看门狗 + 设备热插拔恢复；Lane B `w2/desktop-ui`：Tauri v2 浅色顶栏 UI + 关窗销毁 WebView + 30Hz 电平表；Lane C `w2/voice-assets`：零样本参考音频特征提取器 + 内置音色库 + 自动回归压测套件 | 合流 3 分支 → 端到端游戏实测（CS2/瓦罗兰特/KOOK）→ 产出 Alpha 安装包 |
-| Wave 3 | 商业加固与自有虚拟声卡（M4） | 锁死驱动接口与安装包清单；建 2 个 Worktree | Lane A `w3/sysvad-driver`：自研 SYSVAD 虚拟麦克风驱动与 INF；Lane B `w3/installer-ops`：静默安装卸载器、日志脱敏与崩溃转储 | 签名/WHQL 验证 + 反作弊兼容性回归 + 正式版封箱 |
+| Wave 3 | 商业加固（自有虚拟声卡已 CANCELLED_FOR_V1） | 锁死安装包清单；建 1 个 Worktree | Lane A `w3/installer-ops`：静默安装卸载器、日志脱敏与崩溃转储；自研 SYSVAD 驱动不再排入 v1.0 | 反作弊兼容性回归 + 正式版封箱 |
 
 ## 2. 批次登记
 
@@ -32,6 +32,9 @@
 | W2-00-MEANVC120 | MeanVC 2 120 ms 扶正（Stage 2，与 DFN3 解耦） | Wave 2 前置（架构师直属） | READY | Stage 1 已交付；当前 `vc-inference` 仍按 640 samples / 40 ms 硬编码，120 ms 需要 1920 samples @16 kHz 的新 ONNX 图、缓冲/切块逻辑；40 ms 保留“竞技极速挡”，LLVC 继续做老旧 CPU 兜底；不阻塞 Stage 1 |
 | W2-00-UNBLOCK-GPU | 解除 GPU 绝对禁令、开放 DirectML 加速选项与前端渲染松绑 | Wave 2 前置（架构师直属） | DONE | 2026-12-09；commit `11b46dc`。PRD §1.2/§4、INVARIANTS PERF-01/§5、UI_DESIGN §4、ARCHITECTURE §1/§2/§5、ADR-012、CONTRACTS §2.3/§2.3.1 全部落盘：默认 `CpuOnly` 不变，新增 `GpuPreferred`（DirectML 核显/独显统一，初始化失败静默回退 CPU），`AutoIgpu` 保留为兼容别名；删除 `--disable-gpu` 强制检查与 `backdrop-blur` / `backdrop-filter` 扫描（`dark:`、Radix、重型库与交互校验保留）；退托盘改为 1 秒内 `destroy()` WebView2。`scripts/gate.ps1` 7/7、28 assertions、exit 0；`vc-protocol` 13/13；前端 typecheck + 18 tests；Tauri `cargo check` 通过。`apps/desktop-ui` 与 `vc-engine` daemon 接线仍属 W2-00-R1 未提交工作区 |
 | W2-IO-UNDERRUN | `bench-loopback` 脉冲喂入/渲染缓冲欠载根因专项排查（P1） | Wave 2 前置（I/O 专项） | DONE_WITH_HIL_VARIANCE | 2026-12-09；根因为 500 ms 检测尾期空环补零 + 启动 250 ms 预热前喂入 + 10 ms 生产块与 2.667 ms 渲染 tick 的局部缺口被按帧计成 23k 次欠载。`vc-audio-io` 仅在渲染环完全为空时计真实饥饿；`bench-loopback` 改为活跃窗口快照并单独输出 `render_tail_underruns`。语音探针换为 200 ms 真实语音片段，DFN3 检出 20–27/20，ON median 62–79 ms（<=80 PASS），活跃 `render_underruns=0`；Bypass median 59–126 ms，最好 59.2 ms，未稳定压到 50 ms，受 Voicemeeter 2.667 ms 共享引擎周期限制，保留为 HIL 驱动限制。证据 `bench/reports/w2_unblock_gpu_report.md`、`w2_unblock_gpu_loopback_on.txt` / `_off.txt` |
+| W2.5-DRIVER-CHARTER | 自研虚拟麦克风驱动立项与冻结边界 | 架构师直属 | CANCELLED_FOR_V1 | 2026-12-09；ASIO 移入 Backlog；v1.0 统一复用现有虚拟声卡/商业授权，不再投入内核驱动研发；EV 签名与 Microsoft 驱动认证仅作为 v2+ 预研档案保留，不阻塞 Wave 2 |
+| W2-P0-CPAL-CLEAN | 用 cpal 替换手写 WASAPI COM，消除直通电音并解禁跳线路由 | Wave 2 前置（P0，架构师直属） | DONE | 2026-12-09；`vc-audio-io` 设备枚举/共享流/Loopback 全部迁移 cpal 0.18.2，移除裸 COM vtable 与事件句柄；输入源合并 Capture + Render 的 Loopback 视图，输出/耳返为全部 Render；删除静默回退与冷启动自动拉流，启动固定 Stopped，成功路由持久化到 `%LOCALAPPDATA%\vox-core\routing.json`；仅硬拒同 ID Loopback 自环（`ROUTE_SELF_LOOP`），B1→AUX Input 跨总线实测 Running。HIL：43 端点；`bench-tap` 5 s Denoise OFF+Bypass（release `bench-tap.exe`），tap1/tap2 240000 帧、peak 0.60283、clipped 0、活跃 zero_runs 0、tap1→tap2 max_abs 0、tap3 corr 1.00000/residual −93.73 dB、xrun 全 0；`bench-loopback` OFF/ON 均 20/20 检出、活跃 render_underruns 0、P95 163/174 ms（≤300 ms 红线），ON 的旧 80 ms 预算 PASS、OFF 的 50 ms 预算仍 FAIL 并记为 HIL 已知差异；冷启动快照 Stopped 且加载持久化路由 |
+| W2-ALPHA-INTEGRATE | 合入 MeanVC 2 变声内核并交付自适应桌面 Alpha 版 | Wave 2 后续 | READY | 前置 `W2-P0-CPAL-CLEAN` 已 DONE；任务单 `docs/tasks/W2-ALPHA-INTEGRATE.md`；合入 `w1d/meanvc2-onnx`（`c2d92ef`），打通输入→DFN3→MeanVC 2→输出/耳返，再归档 `apps/desktop-ui` 三段式浅色 Alpha |
 
 ## 3. 变更规则
 
