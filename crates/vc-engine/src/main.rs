@@ -3,7 +3,7 @@
 //! Subcommands:
 //! - `devices`: list active WASAPI capture / render endpoints.
 //! - `bench-dsp --seconds N`: full 48 kHz DSP chain throughput.
-//! - `bench-loopback [--device SUBSTR] [--pulses N]`: real pipeline + WASAPI loopback.
+//! - `bench-loopback [--device SUBSTR] [--pulses N] [--no-denoise]`: real pipeline + WASAPI loopback.
 //! - `bench-infer [--chunks N] [--proxy-onnx PATH]`: ORT CPU inference on E-Cores.
 
 mod bench_dsp;
@@ -32,9 +32,13 @@ fn main() -> ExitCode {
             let device = parse_value(&args, "--device");
             let pulses = parse_u64(&args, "--pulses").unwrap_or(20) as usize;
             let ai_model = parse_value(&args, "--ai-model");
-            ExitCode::from(
-                bench_loopback::run(device.as_deref(), pulses, ai_model.as_deref()) as u8,
-            )
+            let denoise = !args.iter().any(|arg| arg == "--no-denoise");
+            ExitCode::from(bench_loopback::run(
+                device.as_deref(),
+                pulses,
+                ai_model.as_deref(),
+                denoise,
+            ) as u8)
         }
         "bench-infer" => {
             let chunks = parse_u64(&args, "--chunks").unwrap_or(200) as usize;
@@ -47,7 +51,7 @@ fn main() -> ExitCode {
             println!("  vc-engine devices");
             println!("  vc-engine bench-dsp --seconds 10");
             println!(
-                "  vc-engine bench-loopback [--device <substr>] [--pulses 20] [--ai-model <onnx>]"
+                "  vc-engine bench-loopback [--device <substr>] [--pulses 20] [--no-denoise] [--ai-model <onnx>]"
             );
             println!("  vc-engine bench-infer [--chunks 200] [--proxy-onnx <path>]");
             ExitCode::SUCCESS

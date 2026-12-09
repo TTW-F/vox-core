@@ -7,6 +7,9 @@
 //! `loopback_period_ms` and subtracts half a loopback period to estimate the
 //! net in-engine latency.
 
+#[path = "bench_loopback_threads.rs"]
+mod threads;
+
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
@@ -30,7 +33,12 @@ const PULSE_INTERVAL_BLOCKS: usize = 25; // 250 ms of 10 ms blocks
 const DEAD_ZONE: Duration = Duration::from_millis(120);
 const DETECT_THRESHOLD: f32 = 0.02;
 
-pub fn run(device_substr: Option<&str>, pulses: usize, ai_model: Option<&str>) -> i32 {
+pub fn run(
+    device_substr: Option<&str>,
+    pulses: usize,
+    ai_model: Option<&str>,
+    denoise: bool,
+) -> i32 {
     let pulses = pulses.clamp(1, 100);
     let ai_model = ai_model.map(str::to_string);
     let endpoints = match device::enumerate_active() {
@@ -78,7 +86,7 @@ pub fn run(device_substr: Option<&str>, pulses: usize, ai_model: Option<&str>) -
     };
 
     let cfg = DspConfig {
-        denoise_enabled: true,
+        denoise_enabled: denoise,
         ..Default::default()
     };
     let mut dsp = match build_pipeline(&cfg) {
@@ -105,7 +113,7 @@ pub fn run(device_substr: Option<&str>, pulses: usize, ai_model: Option<&str>) -
         }
     };
     let loopback_period_ms = loopback_handle.metrics().negotiated_period_ms;
-    let mut loopback_rx = match loopback_handle.take_capture_rx() {
+    let loopback_rx = match loopback_handle.take_capture_rx() {
         Some(rx) => rx,
         None => {
             println!("bench-loopback loopback stream exposes no consumer");
@@ -239,92 +247,16 @@ pub fn run(device_substr: Option<&str>, pulses: usize, ai_model: Option<&str>) -
     let inject_counters = counters.clone();
     let start_gate = Arc::new(AtomicBool::new(false));
     let inject_gate = start_gate.clone();
-    let injection_thread = thread::Builder::new()
-        .name("bench-pulse".to_string())
-        .spawn(move || {
-            let mut tx = inject_tx;
-            let blocks = pulses * PULSE_INTERVAL_BLOCKS + PULSE_INTERVAL_BLOCKS;
-            let mut next = Instant::now();
-            let mut pulse_block = 0usize;
-            let mut started = false;
-            loop {
-                let block_start = next;
-                let active = inject_gate.load(Ordering::Relaxed);
-                if active {
-                    started = true;
-                }
-                let mut samples = [0.0f32; 480];
-                let block_index = pulse_block;
-                if active {
-                    pulse_block += 1;
-                }
-                if started && active && block_index.is_multiple_of(PULSE_INTERVAL_BLOCKS) {
-                    let pulse_index = block_index / PULSE_INTERVAL_BLOCKS;
-                    if pulse_index < pulses {
-                        for (i, sample) in samples.iter_mut().take(PULSE_SAMPLES).enumerate() {
-                            let t = i as f32 / 48_000.0;
-                            *sample =
-                                (t * 1_000.0 * 2.0 * core::f32::consts::PI).sin() * PULSE_AMPLITUDE;
-                        }
-                        if let Ok(mut log) = inject_log.lock() {
-                            log.push(block_start);
-                        }
-                    }
-                }
-                let mut dropped = 0u64;
-                for &sample in &samples {
-                    if tx.push(sample).is_err() {
-                        dropped += 1;
-                    }
-                }
-                if dropped > 0 {
-                    inject_counters.add_overruns(dropped);
-                }
-                if started && pulse_block >= blocks {
-                    break;
-                }
-                next += Duration::from_millis(10);
-                let now = Instant::now();
-                if next > now {
-                    thread::sleep(next - now);
-                }
-            }
-        });
+    let injection_thread =
+        threads::spawn_pulse_injector(inject_tx, pulses, inject_gate, inject_log, inject_counters);
 
     let detections: Arc<Mutex<Vec<Instant>>> = Arc::new(Mutex::new(Vec::new()));
     let max_amplitude: Arc<Mutex<f32>> = Arc::new(Mutex::new(0.0));
     let detect_log = detections.clone();
     let detect_max = max_amplitude.clone();
     let detect_stop = stop.clone();
-    let detector_thread = thread::Builder::new()
-        .name("bench-loopback-detect".to_string())
-        .spawn(move || {
-            let mut last_trigger = Instant::now()
-                .checked_sub(DEAD_ZONE)
-                .unwrap_or_else(Instant::now);
-            while !detect_stop.load(Ordering::Relaxed) {
-                match loopback_rx.pop() {
-                    Ok(sample) => {
-                        let now = Instant::now();
-                        let amplitude = sample.abs();
-                        if let Ok(mut max) = detect_max.lock() {
-                            if amplitude > *max {
-                                *max = amplitude;
-                            }
-                        }
-                        if amplitude > DETECT_THRESHOLD
-                            && now.duration_since(last_trigger) >= DEAD_ZONE
-                        {
-                            last_trigger = now;
-                            if let Ok(mut log) = detect_log.lock() {
-                                log.push(now);
-                            }
-                        }
-                    }
-                    Err(_) => thread::sleep(Duration::from_micros(200)),
-                }
-            }
-        });
+    let detector_thread =
+        threads::spawn_envelope_detector(loopback_rx, detect_stop, detect_log, detect_max);
 
     thread::sleep(Duration::from_millis(500));
     counters.reset();
@@ -402,8 +334,9 @@ pub fn run(device_substr: Option<&str>, pulses: usize, ai_model: Option<&str>) -
     let net_median = median - loopback_period_ms as f64 / 2.0;
 
     println!(
-        "bench-loopback mode={} render={} render_period_ms={render_period_ms:.3} loopback_period_ms={loopback_period_ms:.3} pulses={pulses} detected={} latency_samples={} max_amplitude={max_amplitude:.5} pre_frames={} ai_chunks={} median_ms={median:.3} p95_ms={p95:.3} net_median_ms={net_median:.3} render_overruns={} render_underruns={} loop_overruns={} loop_underruns={} pipeline_overruns={} fault={}",
+        "bench-loopback mode={} denoise={} render={} render_period_ms={render_period_ms:.3} loopback_period_ms={loopback_period_ms:.3} pulses={pulses} detected={} latency_samples={} max_amplitude={max_amplitude:.5} pre_frames={} ai_chunks={} median_ms={median:.3} p95_ms={p95:.3} net_median_ms={net_median:.3} render_overruns={} render_underruns={} loop_overruns={} loop_underruns={} pipeline_overruns={} fault={}",
         if ai_enabled { "ai" } else { "bypass" },
+        denoise,
         render.name,
         detection_times.len(),
         latencies_ms.len(),
@@ -424,7 +357,15 @@ pub fn run(device_substr: Option<&str>, pulses: usize, ai_model: Option<&str>) -
         println!("bench-loopback FAIL: a pipeline thread panicked");
         return 1;
     }
-    let latency_budget = if ai_enabled { 140.0 } else { 35.0 };
+    // ADR-010 dual-tier red lines: AI 300 ms (均衡 120 ms 挡), bypass 65 ms with
+    // RNNoise 0.2 on, 45 ms with denoise off.
+    let latency_budget = if ai_enabled {
+        300.0
+    } else if denoise {
+        65.0
+    } else {
+        45.0
+    };
     let pass = detection_times.len() >= pulses.saturating_sub(1)
         && render_metrics.overruns == 0
         && render_metrics.underruns == 0

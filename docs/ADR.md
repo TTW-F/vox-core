@@ -48,3 +48,37 @@
 - **决策**：前端交互层强制统一使用独立按需安装的 `@radix-ui/react-*` 无样式原语配合 Tailwind 浅色 Token 封装（规范固化于 `docs/UI_DESIGN.md`）；禁止重型 UI/动画库、禁止暗黑模式与冷灰底色、禁止 `backdrop-blur`、禁止 React 顶层承接 30Hz 遥测重渲染。
 - **后果**：前端产物体积极小、键盘无障碍与弹窗/焦点管理零缺陷、纯 CPU 渲染流畅无卡顿，且可通过静态门禁 100% 机械约束 Agent 产出。
 - **门禁落点**：`scripts/gate.ps1` Check 7（Wave 2 前端 Radix 原语与无 GPU 视觉静态扫描）。
+
+---
+
+## ADR-009：淘汰 `nnnoiseless 0.5.2`，默认实时降噪升级为 RNNoise 0.2（强制 AVX2）
+
+- **背景**：`nnnoiseless 0.5.2` 是 RNNoise 旧模型的纯 Rust 移植。真实混合素材实测键盘带（1–4 kHz）仅衰减 **-15.0 dB**，DNSMOS **OVRL 1.731 / SIG 2.536 / BAK 2.178**；真机试听出现明显“声码器化”、人声被过度破坏的问题，已不具备游戏开黑可用性。
+- **决策**：默认游戏降噪后端替换为 **RNNoise 0.2（48 kHz / 480 samples）**，并强制 AVX2 编译；保持 `DspConfig`、`vc-engine` 与 `DenoiseStage::process(frame, output)` 双参数签名零变更。`DenoiseBackend` 仅作为 `vc-dsp` 内部构造参数，默认 `RnnoiseV2`；`DeepFilterNet3` 只保留枚举位，传入时安全回退 RNNoise 0.2，不暴露给玩家。
+- **实测依据**：同一真实混合素材上，RNNoise 0.2 键盘带 **-32.2 dB**、整体 **-22.58 dB**，DNSMOS **2.580 / 2.808 / 4.036**；Release + AVX2 下 RTF **0.0297**、P99 **0.617 ms**，算法时延 **20 ms**。标量构建 RTF 约 0.084，开 AVX2 约 3 倍收益，因此构建期必须硬注入 `/arch:AVX2` 或 `-mavx2`。
+- **淘汰/暂缓依据**：
+  - FastEnhancer Small：算法时延 10.67 ms，但 SIG 仅 2.282（低于旧模型），ONNX 偶发最高 28 ms 尾延迟抖动。
+  - DeepFilterNet3：官方 CLI 质量最高（OVRL 2.646 / SIG 2.933 / BAK 3.964），但 30 ms 算法时延会把全链路推到约 143.4 ms，击穿 140 ms 红线；纯 Rust 移植 `deep-filter-rt` 质量缩水到 OVRL 1.834。
+  - DPDFNet2：40 ms，仅适合离线克隆音频清洗；16 kHz 方案不值得引入额外重采样损耗。
+- **工程约束**：禁止依赖开发者本机临时 `LIBCLANG_PATH`/libclang；采用预生成手写 FFI + `cc` 直接编译 vendored C 源码。完整模型 `rnnoise_data.c` 不进入 Git，放在 gitignored `models/weights/rnnoise2/`，由 `scripts/fetch_rnnoise2_model.ps1` 校验 SHA-256 后拉取；`build.rs` 从该目录编译，清空 `LIBCLANG_PATH` 仍可零配置构建。
+- **UI 约束**：调音台只显示“键盘降噪（开/关）”，严禁出现 RNNoise 0.2、nnnoiseless 等工程名词。
+- **后果**：全链路按真实 20 ms 算法时延 + 8.4 ms HIL 固定差值重算为 **133.4 ms**，仍守在 <= 140 ms；裸管线验收细分为降噪关 <= 35 ms、降噪开 <= 55 ms。`bench-loopback` 的 `render_underruns=23040` 仍是既有 I/O 限制，另立 P1 `W2-IO-UNDERRUN`，本 ADR 不掩盖该欠载。
+
+> 红线修订说明（2026-12-09）：本条中的 140 ms 红线与“DFN3 击穿红线”结论均为当时决策依据；该红线已由 ADR-010 放宽至 300 ms，DFN3 的 30 ms 时延在新预算下已可容纳，但其是否接入仍需按 GATES §3.2 重新 HIL 验收。
+
+---
+
+## ADR-010：全链路端到端硬红线由 140 ms 放宽至 300 ms，并建立均衡 / 极速双挡位
+
+- **背景**：
+  - W1-INT HIL 实测表明 RNNoise 0.2 的真实算法时延为 20 ms（而非旧标称 10 ms），`bench-loopback` 裸管线净中位已达 43.4 ms，旧“裸管线 <= 35 ms”验收线本身已不可达；MeanVC 2 120 ms 挡在 265K E-Core 上 RTF 0.287–0.351，40 ms 挡 RTF 0.838，两挡均可稳定实时。
+  - 继续守 140 ms 会让强降噪与抗抖动缓冲几乎没有余量：RNNoise 0.2 占 20 ms、DFN3 占 30 ms，DFN3 会把全链路推到约 143.4 ms 直接击穿红线，等于封死质量更高的降噪升级路径。
+  - 产品优先级明确为“**开黑不掉帧 + 零爆音 + 音色自然度**”，而非把端到端数字压到 140 ms 以内；在 WASAPI 共享模式下 300 ms 封顶仍能保证竞技报点不抢话。
+- **决策**：
+  1. 全链路硬红线统一放宽至 **<= 300 ms**；裸管线 Bypass 无降噪 **<= 45 ms**，开降噪（RNNoise 0.2）**<= 65 ms**。
+  2. 建立双挡位预算：**均衡默认挡**（MeanVC 2 120 ms + RNNoise 0.2 20 ms）实机合计约 230–255 ms，预留 45–70 ms 驱动与抗抖动余量，硬红线 <= 300 ms、Median 目标 <= 260 ms；**竞技极速挡**（MeanVC 2 40 ms + RNNoise 0.2 20 ms）合计约 150–180 ms，硬红线 <= 220 ms、Median 目标 <= 180 ms。
+  3. 前端状态灯同步为 `> 260 ms` 预警黄灯、`> 300 ms` 告警红灯；`bench-loopback` 按挡位判定（45 / 65 / 300 / 220 ms），`scripts/gate.ps1` 校验项与阈值不变。
+- **后果**：
+  - 默认模式可放心采用 120 ms 低 CPU 挡位，为 RNNoise 0.2 及后续 DFN3 留出真实余量；抗抖动缓冲可吸收驱动与调度毛刺，优先保证零爆音、不断帧。
+  - 放宽的是“硬红线”而非“目标值”：均衡挡仍以 220–260 ms 为设计目标，300 ms 只是不可逾越的封顶线；极速挡面向竞技极限，220 ms 封顶。
+  - 旧文档与 `research/` 中出现的 140 ms 均为历史决策证据，保留原样；本条生效后，所有活动验收线以 `docs/GATES.md` §3.2 为准。

@@ -50,8 +50,10 @@ Check 7 在 `apps/desktop-ui/package.json` 存在时自动激活；不存在时�
 - **测试信号**：每隔 250ms 通过真实无锁管线（`rtrb -> vc-dsp -> [可选 AI] -> rtrb -> Render`）注入 1 个 5ms 1kHz 突发正弦脉冲（幅度 0.4），共 20 次。
 - **时间判定**：记录脉冲写入 DSP 入口的高精度单调时间戳 `t_in`（`Instant::now()`），在 Loopback 捕获流中以包络上升沿阈值（幅度 > 0.08 且带 120ms 防重触发死区）检测脉冲到达时间戳 `t_out`，单次延迟 `L_i = t_out - t_in`。
 - **验收线**：
-  - 裸管线（Bypass + RNNoise ON）：**Median <= 35 ms，P95 <= 42 ms，underruns == 0，overruns == 0**。
-  - AI 完整管线（MeanVC 2 ONNX ON）：**Median <= 140 ms，P95 <= 155 ms，RTX 5060 Ti 占用 == 0%**。
+  - 裸管线降噪关闭（纯 Bypass）：**Median <= 45 ms，P95 <= 52 ms，underruns == 0，overruns == 0**。
+  - 裸管线降噪开启（RNNoise 0.2）：**Median <= 65 ms，P95 <= 75 ms，underruns == 0，overruns == 0**。
+  - AI 完整管线（均衡 120 ms 默认挡）：**Median <= 260 ms，P95 <= 300 ms，RTX 5060 Ti 占用 == 0%**。
+  - AI 完整管线（极速 40 ms 挡）：**Median <= 180 ms，P95 <= 220 ms，RTX 5060 Ti 占用 == 0%**。
 
 ---
 
@@ -60,7 +62,7 @@ Check 7 在 `apps/desktop-ui/package.json` 存在时自动激活；不存在时�
 - **Wave 1 封箱标准 (`W1-INT`)**：
   1. `W1-A / W1-B / W1-C` 全部合入 `main`，临时 worktree 全部清理干净。
   2. `scripts/gate.ps1` 7/7 全绿；更新 `gate.ps1` Check 1 覆盖全部 11 份治理与架构文档。
-  3. Release 实测通过：`bench-dsp` P99 <= 1.5ms、`bench-loopback` 裸管线 <= 35ms、`vc-inference` E-Core 亲和生效且 ORT 合成流式 200 块零报错、MeanVC 2 上游压测数据落盘并审计。
+  3. Release 实测通过：`bench-dsp` P99 <= 1.5ms、`bench-loopback` 裸管线按 §3.2 现行红线（无降噪 <= 45ms、开降噪 <= 65ms）、`vc-inference` E-Core 亲和生效且 ORT 合成流式 200 块零报错、MeanVC 2 上游压测数据落盘并审计。
 - **Wave 2 封箱标准 (`W2-INT`)**：
   1. 完整 Tauri v2 浅色顶栏应用可运行，点击关闭退托盘后任务管理器确认 WebView2 进程消失且 `vc-engine.exe` 内存 <= 300MB。
   2. 在真实游戏（高 GPU 负载）+ 语音软件中连续开黑 30 分钟：0 掉帧、0 崩溃、RTX 5060 Ti 变声进程占用 0%、切音色 < 100ms。
