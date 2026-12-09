@@ -21,3 +21,5 @@ dist/
 
 # Benchmark reports
 bench/reports/
+*.pt
+*.safetensors

@@ -11,6 +11,7 @@ vc-protocol = { path = "../vc-protocol" }
 thiserror.workspace = true
 windows.workspace = true
 ort.workspace = true
+realfft.workspace = true
 
 [lints]
 workspace = true

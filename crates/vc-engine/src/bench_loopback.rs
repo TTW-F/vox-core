@@ -7,7 +7,6 @@
 //! `loopback_period_ms` and subtracts half a loopback period to estimate the
 //! net in-engine latency.
 
-use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -19,10 +18,9 @@ use vc_audio_io::{
     device, AudioEndpointInfo, EndpointFlow, RtCounters, RB_CAP_TO_DSP_SAMPLES,
     RB_INFER_TO_OUT_SAMPLES,
 };
-use vc_dsp::{build_pipeline, DspConfig, RateConverter, RB_DSP_TO_INFER_SAMPLES};
-use vc_inference::{ConverterOptions, OnnxStreamingConverter};
+use vc_dsp::{build_pipeline, DspConfig, RB_DSP_TO_INFER_SAMPLES};
 
-use crate::pipeline::{run_ai, run_post, run_pre_dsp, AiContext, PreDspContext, Sola16k};
+use crate::pipeline::{run_post, run_pre_dsp, PreDspContext};
 
 const PULSE_AMPLITUDE: f32 = 0.4;
 const PULSE_SAMPLES: usize = 240; // 5 ms @ 48 kHz
@@ -30,9 +28,19 @@ const PULSE_INTERVAL_BLOCKS: usize = 25; // 250 ms of 10 ms blocks
 const DEAD_ZONE: Duration = Duration::from_millis(120);
 const DETECT_THRESHOLD: f32 = 0.02;
 
-pub fn run(device_substr: Option<&str>, pulses: usize, ai_model: Option<&str>) -> i32 {
+pub fn run(
+    device_substr: Option<&str>,
+    pulses: usize,
+    ai_model: Option<&str>,
+    meanvc2_dir: Option<&str>,
+    speaker_bin: Option<&str>,
+    meanvc2_model: Option<&str>,
+) -> i32 {
     let pulses = pulses.clamp(1, 100);
     let ai_model = ai_model.map(str::to_string);
+    let meanvc2_dir = meanvc2_dir.map(str::to_string);
+    let speaker_bin = speaker_bin.map(str::to_string);
+    let meanvc2_model = meanvc2_model.unwrap_or("40ms").to_string();
     let endpoints = match device::enumerate_active() {
         Ok(list) => list,
         Err(error) => {
@@ -142,7 +150,7 @@ pub fn run(device_substr: Option<&str>, pulses: usize, ai_model: Option<&str>) -
 
     let (inject_tx, mut inject_rx) = RingBuffer::<f32>::new(RB_CAP_TO_DSP_SAMPLES);
     let (post_tx, mut post_rx) = RingBuffer::<f32>::new(RB_INFER_TO_OUT_SAMPLES);
-    let ai_enabled = ai_model.is_some();
+    let ai_enabled = ai_model.is_some() || meanvc2_dir.is_some();
     let (ai_producer, ai_consumer) = if ai_enabled {
         let (producer, consumer) = RingBuffer::<f32>::new(RB_DSP_TO_INFER_SAMPLES);
         (Some(producer), Some(consumer))
@@ -177,54 +185,24 @@ pub fn run(device_substr: Option<&str>, pulses: usize, ai_model: Option<&str>) -
             });
         });
 
-    let ai_thread =
-        if let (Some(model), Some(mut rx), Some(mut tx)) = (ai_model, ai_consumer, ai_post_tx) {
-            let ai_stop = stop.clone();
-            let ai_fault = fault.clone();
-            let ai_counters = counters.clone();
-            let ai_count = ai_chunks.clone();
-            Some(
-                thread::Builder::new()
-                    .name("bench-ai".to_string())
-                    .spawn(move || {
-                        let options = ConverterOptions {
-                            max_threads: 2,
-                            pin_efficiency_cores: true,
-                        };
-                        let mut converter =
-                            match OnnxStreamingConverter::new(Path::new(&model), &options) {
-                                Ok(converter) => converter,
-                                Err(error) => {
-                                    println!("bench-loopback AI construction failed: {error}");
-                                    ai_fault.store(true, Ordering::Relaxed);
-                                    return;
-                                }
-                            };
-                        let mut resampler = match RateConverter::new() {
-                            Ok(resampler) => resampler,
-                            Err(error) => {
-                                println!("bench-loopback AI resampler failed: {error}");
-                                ai_fault.store(true, Ordering::Relaxed);
-                                return;
-                            }
-                        };
-                        let mut sola = Sola16k::new();
-                        run_ai(AiContext {
-                            ai_rx: &mut rx,
-                            post_tx: &mut tx,
-                            converter: &mut converter,
-                            resampler: &mut resampler,
-                            sola: &mut sola,
-                            stop: &ai_stop,
-                            fault: &ai_fault,
-                            counters: &ai_counters,
-                            infer_chunks: &ai_count,
-                        });
-                    }),
-            )
-        } else {
-            None
-        };
+    let ai_thread = if let (Some(rx), Some(tx)) = (ai_consumer, ai_post_tx) {
+        Some(crate::bench_ai::spawn_ai(
+            crate::bench_ai::AiSpawnArgs {
+                model: ai_model,
+                meanvc2_dir,
+                speaker_bin,
+                meanvc2_model,
+            },
+            rx,
+            tx,
+            stop.clone(),
+            fault.clone(),
+            counters.clone(),
+            ai_chunks.clone(),
+        ))
+    } else {
+        None
+    };
 
     let post_stop = stop.clone();
     let post_counters = counters.clone();

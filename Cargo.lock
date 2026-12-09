@@ -833,6 +833,7 @@ name = "vc-inference"
 version = "0.1.0"
 dependencies = [
  "ort",
+ "realfft",
  "thiserror",
  "vc-protocol",
  "windows",

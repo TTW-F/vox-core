@@ -6,6 +6,7 @@
 //! - `bench-loopback [--device SUBSTR] [--pulses N]`: real pipeline + WASAPI loopback.
 //! - `bench-infer [--chunks N] [--proxy-onnx PATH]`: ORT CPU inference on E-Cores.
 
+mod bench_ai;
 mod bench_dsp;
 mod bench_infer;
 mod bench_loopback;
@@ -32,9 +33,17 @@ fn main() -> ExitCode {
             let device = parse_value(&args, "--device");
             let pulses = parse_u64(&args, "--pulses").unwrap_or(20) as usize;
             let ai_model = parse_value(&args, "--ai-model");
-            ExitCode::from(
-                bench_loopback::run(device.as_deref(), pulses, ai_model.as_deref()) as u8,
-            )
+            let meanvc2_dir = parse_value(&args, "--meanvc2-dir");
+            let speaker_bin = parse_value(&args, "--speaker-bin");
+            let meanvc2_model = parse_value(&args, "--meanvc2-model");
+            ExitCode::from(bench_loopback::run(
+                device.as_deref(),
+                pulses,
+                ai_model.as_deref(),
+                meanvc2_dir.as_deref(),
+                speaker_bin.as_deref(),
+                meanvc2_model.as_deref(),
+            ) as u8)
         }
         "bench-infer" => {
             let chunks = parse_u64(&args, "--chunks").unwrap_or(200) as usize;
@@ -47,7 +56,7 @@ fn main() -> ExitCode {
             println!("  vc-engine devices");
             println!("  vc-engine bench-dsp --seconds 10");
             println!(
-                "  vc-engine bench-loopback [--device <substr>] [--pulses 20] [--ai-model <onnx>]"
+                "  vc-engine bench-loopback [--device <substr>] [--pulses 20] [--ai-model <onnx>] [--meanvc2-dir <dir> --speaker-bin <f32bin> --meanvc2-model 40ms]"
             );
             println!("  vc-engine bench-infer [--chunks 200] [--proxy-onnx <path>]");
             ExitCode::SUCCESS

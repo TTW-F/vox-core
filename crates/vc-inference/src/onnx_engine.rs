@@ -66,7 +66,7 @@ static ENV_LOCK: OnceLock<Result<Environment, String>> = OnceLock::new();
 ///
 /// ORT allows only one environment per process; tests and converters share the
 /// cached clone. The environment registers no execution provider.
-fn shared_env() -> Result<Environment, InferenceError> {
+pub(crate) fn shared_env() -> Result<Environment, InferenceError> {
     let entry = ENV_LOCK.get_or_init(|| {
         ort::init()
             .with_name("vox-core-w1c-inference")

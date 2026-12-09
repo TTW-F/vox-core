@@ -29,3 +29,4 @@
 1. 新增波次必须由架构师登记后，方可进入 `W*-00`。
 2. 任何状态变更需附证据（commit hash / gate 输出 / 压测报告），无证据不得改状态。
 3. 并行 Worker 只读本文件；发现状态与实际不符，报告架构师，不得自行修正。
+| W1-D | MeanVC 2 全链路流式 ONNX 导出 + Rust ISTFT + vc-engine 真实变声闭环 | Wave 1 Lane C 专项收口 | DONE | 2026-12-09；worktree `D:\AAA-BianShen-wt\W1-D`，分支 `w1d/meanvc2-onnx`，基线 `aa3d5dd`；三段式 ONNX 已导出（ASR/DiT 显式 KV/不含 ISTFT 的 Vocos），Rust ISTFT 单测 max_diff 7.45e-8、Kaldi fbank max_diff 6.1e-5；40ms 纯 Rust+ONNX 2 线程 RTF 0.2356–0.2943（P99 44.6–59.9ms），120ms RTF 0.0910；DiT 阶段 session 懒加载后常驻约 220.8 MB、显存 0 MB；5 对音色 Resemblyzer 表见 `bench/reports/meanvc2_audio/`；ADR-008 已落盘 |
