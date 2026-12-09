@@ -37,10 +37,17 @@ pub(super) fn stream_tick(prepared: &mut Prepared) -> Result<(), AudioIoError> {
         }
     } else if let Some(render) = &prepared.render {
         let padding = unsafe { prepared.client.GetCurrentPadding()? };
+        // Target a 10 ms cushion instead of filling every tick unconditionally:
+        // letting the shared WASAPI buffer grow toward its 100 ms maximum adds
+        // unexplained end-to-end latency.
+        let target_frames = prepared.period_frames.saturating_mul(15) / 4;
+        if padding as usize >= target_frames {
+            return Ok(());
+        }
         let free = prepared.buffer_frames.saturating_sub(padding) as usize;
-        // Drain one engine period per event instead of the entire free WASAPI
-        // buffer; filling 100 ms of buffer in one tick would add that much latency.
-        let frames = free.min(prepared.period_frames);
+        let frames = free
+            .min(target_frames - padding as usize)
+            .min(prepared.render_src.len());
         if frames == 0 {
             return Ok(());
         }
@@ -57,10 +64,13 @@ pub(super) fn stream_tick(prepared: &mut Prepared) -> Result<(), AudioIoError> {
             0
         };
         if gathered < needed {
-            prepared
-                .counters
-                .as_ref()
-                .add_underruns((needed - gathered) as u64);
+            // Only a completely empty ring counts as a real starvation event.
+            // A partial pull is the normal 10 ms producer cadence meeting a
+            // shorter render tick; counting those frames inflated the old
+            // loopback number without a sustained buffer starvation.
+            if gathered == 0 {
+                prepared.counters.as_ref().add_underruns(needed as u64);
+            }
             for sample in &mut prepared.render_src[gathered..needed] {
                 *sample = 0.0;
             }

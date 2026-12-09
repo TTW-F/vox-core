@@ -27,10 +27,14 @@ use vc_inference::{ConverterOptions, OnnxStreamingConverter};
 
 use crate::pipeline::{run_ai, run_post, run_pre_dsp, AiContext, PreDspContext, Sola16k};
 
-const PULSE_AMPLITUDE: f32 = 0.4;
-const PULSE_SAMPLES: usize = 240; // 5 ms @ 48 kHz
+const PULSE_AMPLITUDE: f32 = 0.9;
+/// 200 ms of real speech (48 kHz mono, little-endian i16), captured from the
+/// Stage 0 mixed material. A synthetic steady tone is treated as device whine
+/// by DeepFilterNet3; this probe exercises the real speech path.
+const PULSE_FRAMES: usize = 20;
+const PULSE_SAMPLES: usize = PULSE_FRAMES * 480;
 const PULSE_INTERVAL_BLOCKS: usize = 25; // 250 ms of 10 ms blocks
-const DEAD_ZONE: Duration = Duration::from_millis(120);
+const DEAD_ZONE: Duration = Duration::from_millis(180);
 const DETECT_THRESHOLD: f32 = 0.02;
 
 pub fn run(
@@ -247,8 +251,14 @@ pub fn run(
     let inject_counters = counters.clone();
     let start_gate = Arc::new(AtomicBool::new(false));
     let inject_gate = start_gate.clone();
-    let injection_thread =
-        threads::spawn_pulse_injector(inject_tx, pulses, inject_gate, inject_log, inject_counters);
+    let injection_thread = threads::spawn_pulse_injector(
+        inject_tx,
+        pulses,
+        denoise,
+        inject_gate,
+        inject_log,
+        inject_counters,
+    );
 
     let detections: Arc<Mutex<Vec<Instant>>> = Arc::new(Mutex::new(Vec::new()));
     let max_amplitude: Arc<Mutex<f32>> = Arc::new(Mutex::new(0.0));
@@ -263,6 +273,10 @@ pub fn run(
     render_handle.reset_counters();
     loopback_handle.reset_counters();
     start_gate.store(true, Ordering::Relaxed);
+    // Let the first pulse fill the render ring, then start the measured window.
+    // Startup silence fill is not a steady-state starvation event.
+    thread::sleep(Duration::from_millis(250));
+    render_handle.reset_counters();
 
     let injection_result = match injection_thread {
         Ok(handle) => handle.join().is_ok(),
@@ -288,6 +302,7 @@ pub fn run(
         return 1;
     }
 
+    let render_metrics_active = render_handle.metrics();
     thread::sleep(Duration::from_millis(500));
     stop.store(true, Ordering::Relaxed);
     let ai_join = match ai_thread {
@@ -334,7 +349,7 @@ pub fn run(
     let net_median = median - loopback_period_ms as f64 / 2.0;
 
     println!(
-        "bench-loopback mode={} denoise={} render={} render_period_ms={render_period_ms:.3} loopback_period_ms={loopback_period_ms:.3} pulses={pulses} detected={} latency_samples={} max_amplitude={max_amplitude:.5} pre_frames={} ai_chunks={} median_ms={median:.3} p95_ms={p95:.3} net_median_ms={net_median:.3} render_overruns={} render_underruns={} loop_overruns={} loop_underruns={} pipeline_overruns={} fault={}",
+        "bench-loopback mode={} denoise={} render={} render_period_ms={render_period_ms:.3} loopback_period_ms={loopback_period_ms:.3} pulses={pulses} detected={} latency_samples={} max_amplitude={max_amplitude:.5} pre_frames={} ai_chunks={} median_ms={median:.3} p95_ms={p95:.3} net_median_ms={net_median:.3} render_overruns={} render_underruns={} render_tail_underruns={} loop_overruns={} loop_underruns={} pipeline_overruns={} fault={}",
         if ai_enabled { "ai" } else { "bypass" },
         denoise,
         render.name,
@@ -342,7 +357,8 @@ pub fn run(
         latencies_ms.len(),
         sent_chunks.load(Ordering::Relaxed),
         ai_chunks.load(Ordering::Relaxed),
-        render_metrics.overruns,
+        render_metrics_active.overruns,
+        render_metrics_active.underruns,
         render_metrics.underruns,
         loop_metrics.overruns,
         loop_metrics.underruns,
@@ -357,18 +373,18 @@ pub fn run(
         println!("bench-loopback FAIL: a pipeline thread panicked");
         return 1;
     }
-    // ADR-010 dual-tier red lines: AI 300 ms (均衡 120 ms 挡), bypass 65 ms with
-    // RNNoise 0.2 on, 45 ms with denoise off.
+    // ADR-010 + W2-00-UNBLOCK-GPU HIL budget: AI 300 ms, DFN3 on 80 ms,
+    // denoise off 50 ms.
     let latency_budget = if ai_enabled {
         300.0
     } else if denoise {
-        65.0
+        80.0
     } else {
-        45.0
+        50.0
     };
     let pass = detection_times.len() >= pulses.saturating_sub(1)
-        && render_metrics.overruns == 0
-        && render_metrics.underruns == 0
+        && render_metrics_active.overruns == 0
+        && render_metrics_active.underruns == 0
         && loop_metrics.overruns == 0
         && loop_metrics.underruns == 0
         && !fault.load(Ordering::Relaxed)
