@@ -10,6 +10,7 @@ mod bench_ai;
 mod bench_dsp;
 mod bench_infer;
 mod bench_loopback;
+mod bench_speech;
 mod bench_stats;
 mod daemon;
 mod devices;
@@ -58,6 +59,33 @@ fn main() -> ExitCode {
             let proxy = parse_value(&args, "--proxy-onnx");
             ExitCode::from(bench_infer::run(chunks, proxy.as_deref()) as u8)
         }
+        "bench-speech" => {
+            let source = parse_value(&args, "--source");
+            let out = parse_value(&args, "--out");
+            let (Some(source), Some(out)) = (source, out) else {
+                println!("bench-speech requires --source <f32> --out <wav>");
+                return ExitCode::FAILURE;
+            };
+            let device = parse_value(&args, "--device");
+            let seconds = parse_u64(&args, "--seconds").unwrap_or(300);
+            let denoise = !args.iter().any(|arg| arg == "--no-denoise");
+            let meanvc2_dir = parse_value(&args, "--meanvc2-dir");
+            let speaker_bin = parse_value(&args, "--speaker-bin");
+            let meanvc2_model = parse_value(&args, "--meanvc2-model")
+                .unwrap_or_else(|| "120ms".to_string());
+            ExitCode::from(
+                bench_speech::run(bench_speech::SpeechArgs {
+                    device_substr: device.as_deref(),
+                    source_f32: &source,
+                    seconds,
+                    out_wav: &out,
+                    denoise,
+                    meanvc2_dir: meanvc2_dir.as_deref(),
+                    speaker_bin: speaker_bin.as_deref(),
+                    meanvc2_model: &meanvc2_model,
+                }) as u8,
+            )
+        }
         _ => {
             println!("vc-engine {}", env!("CARGO_PKG_VERSION"));
             println!("usage:");
@@ -68,6 +96,7 @@ fn main() -> ExitCode {
                 "  vc-engine bench-loopback [--device <substr>] [--pulses 20] [--no-denoise] [--ai-model <onnx>] [--meanvc2-dir <dir> --speaker-bin <f32bin> --meanvc2-model 120ms]"
             );
             println!("  vc-engine bench-infer [--chunks 200] [--proxy-onnx <path>]");
+            println!("  vc-engine bench-speech --source <f32> --out <wav> [--seconds 300] [--device <substr>] [--no-denoise] [--meanvc2-dir <dir> --speaker-bin <f32bin> --meanvc2-model 120ms]");
             ExitCode::SUCCESS
         }
     }

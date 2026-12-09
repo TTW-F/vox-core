@@ -207,6 +207,19 @@ pub fn run_pre_dsp(ctx: PreDspContext<'_>) {
                             sent_chunks.fetch_add(1, Ordering::Relaxed);
                             chunk_fill = 0;
                         }
+                    } else {
+                        // VAD silence: keep the AI converter's timeline fed with
+                        // zeros at the same 160-sample/10 ms cadence as speech.
+                        // The converter emits silence into the real post ring, so
+                        // natural pauses do not starve the render ring or
+                        // desynchronise the 120 ms analysis window.
+                        chunk[chunk_fill..chunk_fill + 160].fill(0.0);
+                        chunk_fill += 160;
+                        if chunk_fill == INFER_CHUNK_SAMPLES {
+                            push_samples(tx, &chunk, counters);
+                            sent_chunks.fetch_add(1, Ordering::Relaxed);
+                            chunk_fill = 0;
+                        }
                     }
                 } else {
                     push_samples(post_tx, &out, counters);

@@ -19,6 +19,10 @@ use vc_protocol::dsp::VadState;
 use crate::dsp_cell::DspConfigCell;
 use crate::wire::{WireCounters, WireVadState};
 
+#[path = "runtime_ai.rs"]
+mod ai;
+pub use ai::AiConfig;
+
 const VAD_SILENCE: u8 = 0;
 const VAD_SPEECH: u8 = 1;
 const VAD_HANGOVER: u8 = 2;
@@ -112,7 +116,8 @@ pub struct Runtime {
     render: StreamHandle,
     monitor: Option<StreamHandle>,
     stop: Arc<AtomicBool>,
-    worker: Option<JoinHandle<()>>,
+    workers: Vec<JoinHandle<()>>,
+    ai_counters: Option<Arc<vc_audio_io::RtCounters>>,
 }
 
 impl Runtime {
@@ -123,9 +128,15 @@ impl Runtime {
         monitor: Option<AudioEndpointInfo>,
         dsp: Arc<DspConfigCell>,
         bypass: Arc<AtomicBool>,
+        ai_config: Option<AiConfig>,
     ) -> Result<Self, String> {
-        let pipeline =
-            build_pipeline(&dsp.load()).map_err(|error| format!("构建 DSP 链失败：{error}"))?;
+        let cfg = dsp.load();
+        let pipeline = build_pipeline(&cfg).map_err(|error| format!("构建 DSP 链失败：{error}"))?;
+        let ai_prime_ms = if ai_config.is_some() {
+            200
+        } else {
+            RENDER_PRIME_MS
+        };
 
         let capture = open(input.clone()).map_err(|error| format!("打开输入设备失败：{error}"))?;
         let render = open(output.clone()).map_err(|error| format!("打开输出设备失败：{error}"))?;
@@ -148,7 +159,7 @@ impl Runtime {
                 prime_render(
                     &mut tx,
                     rate,
-                    RENDER_PRIME_MS,
+                    ai_prime_ms,
                     vc_protocol::audio::RB_MONITOR_SAMPLES,
                 );
                 Some(tx)
@@ -167,36 +178,74 @@ impl Runtime {
         prime_render(
             &mut render_tx,
             render.metrics().sample_rate,
-            RENDER_PRIME_MS,
+            ai_prime_ms,
             RB_INFER_TO_OUT_SAMPLES,
         );
 
         let capture_period = capture.metrics().negotiated_period_ms;
         let render_period = render.metrics().negotiated_period_ms;
+        let ai_latency = ai_config.as_ref().map_or(0.0, |config| config.chunk_ms as f32);
         // WASAPI period on both directions plus one 10 ms DSP frame and the
-        // render cushion. This is the configured buffer latency, not a
-        // synthetic number; the UI labels it as a buffer estimate.
-        let latency_ms = capture_period + render_period + 10.0 + RENDER_CUSHION_MS as f32;
+        // render cushion. AI mode adds the configured neural chunk.
+        let latency_ms =
+            capture_period + render_period + 10.0 + RENDER_CUSHION_MS as f32 + ai_latency;
 
         let stop = Arc::new(AtomicBool::new(false));
         let telemetry = Arc::new(Telemetry::default());
         let worker_telemetry = Arc::clone(&telemetry);
         let worker_stop = Arc::clone(&stop);
-        let worker = thread::Builder::new()
-            .name("vox-engine-dsp".to_string())
-            .spawn(move || {
-                process_loop(
+        let mut workers = Vec::new();
+        let mut ai_counters = None;
+        if let Some(config) = ai_config {
+            if !bypass.load(Ordering::Relaxed) {
+                let session = ai::start(
                     capture_rx,
                     render_tx,
                     monitor_tx,
                     pipeline,
-                    dsp,
-                    bypass,
-                    worker_stop,
-                    worker_telemetry,
-                );
-            })
-            .map_err(|error| format!("启动 DSP 线程失败：{error}"))?;
+                    cfg,
+                    Arc::clone(&telemetry),
+                    Arc::clone(&stop),
+                    config,
+                )?;
+                workers = session.workers;
+                ai_counters = Some(session.counters);
+            } else {
+                let worker = thread::Builder::new()
+                    .name("vox-engine-dsp".to_string())
+                    .spawn(move || {
+                        process_loop(
+                            capture_rx,
+                            render_tx,
+                            monitor_tx,
+                            pipeline,
+                            dsp,
+                            bypass,
+                            worker_stop,
+                            worker_telemetry,
+                        );
+                    })
+                    .map_err(|error| format!("启动 DSP 线程失败：{error}"))?;
+                workers.push(worker);
+            }
+        } else {
+            let worker = thread::Builder::new()
+                .name("vox-engine-dsp".to_string())
+                .spawn(move || {
+                    process_loop(
+                        capture_rx,
+                        render_tx,
+                        monitor_tx,
+                        pipeline,
+                        dsp,
+                        bypass,
+                        worker_stop,
+                        worker_telemetry,
+                    );
+                })
+                .map_err(|error| format!("启动 DSP 线程失败：{error}"))?;
+            workers.push(worker);
+        }
 
         Ok(Self {
             latency_ms,
@@ -205,7 +254,8 @@ impl Runtime {
             render,
             monitor,
             stop,
-            worker: Some(worker),
+            workers,
+            ai_counters,
         })
     }
 
@@ -219,14 +269,23 @@ impl Runtime {
         counters.overruns = counters.overruns
             + capture.overruns
             + render.overruns
-            + monitor.map_or(0, |m| m.overruns);
+            + monitor.map_or(0, |m| m.overruns)
+            + self
+                .ai_counters
+                .as_ref()
+                .map_or(0, |counters| counters.overruns());
+        counters.underruns = counters.underruns
+            + self
+                .ai_counters
+                .as_ref()
+                .map_or(0, |counters| counters.underruns());
         counters
     }
 
     /// Signals the DSP loop and both WASAPI streams to stop.
     pub fn stop(mut self) {
         self.stop.store(true, Ordering::Relaxed);
-        if let Some(worker) = self.worker.take() {
+        for worker in self.workers.drain(..) {
             let _ = worker.join();
         }
         let _ = self.capture.stop();

@@ -115,8 +115,8 @@ fn build_meanvc2(
         vocos: Path::new(dir).join(format!("vocos_head_{model}.onnx")),
     };
     let options = MeanVc2Options {
-        max_threads: 2,
-        pin_efficiency_cores: true,
+        max_threads: 4,
+        pin_efficiency_cores: false,
         chunk_frames: if model == "120ms" { 12 } else { 4 },
     };
     let mut converter = MeanVc2OnnxConverter::new(&paths, &options).map_err(|e| e.to_string())?;

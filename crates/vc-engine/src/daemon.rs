@@ -5,6 +5,7 @@
 //! measured telemetry; every number surfaced to the UI is read from the
 //! streams, the DSP loop, or the process CPU counters.
 
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
@@ -13,7 +14,7 @@ use vc_audio_io::{AudioEndpointInfo, EndpointFlow};
 use vc_protocol::dsp::DspConfig;
 
 use crate::dsp_cell::DspConfigCell;
-use crate::runtime::Runtime;
+use crate::runtime::{AiConfig, Runtime};
 use crate::wire::{WireDspConfig, WireErr, WireEvent, WireInferenceConfig, WireOk, WireRequest};
 
 #[path = "daemon_run.rs"]
@@ -49,10 +50,33 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
         .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
+/// Optional Alpha neural runtime. Paths are local, gitignored assets; when the
+/// variables are absent the engine stays in pure-DSP mode.
+fn ai_config_from_env() -> Option<AiConfig> {
+    let dir = PathBuf::from(std::env::var_os("VOX_MEANVC2_DIR")?);
+    let speaker = PathBuf::from(std::env::var_os("VOX_MEANVC2_SPEAKER")?);
+    let model = std::env::var("VOX_MEANVC2_MODEL").unwrap_or_else(|_| "40ms".to_string());
+    let chunk_ms = if model == "120ms" { 120 } else { 40 };
+    let threads = std::env::var("VOX_MEANVC2_THREADS")
+        .ok()
+        .and_then(|value| value.parse::<usize>().ok())
+        .unwrap_or(2);
+    Some(AiConfig {
+        dir,
+        speaker,
+        model,
+        chunk_ms,
+        max_threads: threads.clamp(1, 2),
+        pin_efficiency_cores: false,
+    })
+}
+
 pub struct Daemon {
     endpoints: Mutex<Vec<AudioEndpointInfo>>,
     dsp: Arc<DspConfigCell>,
     inference: Mutex<WireInferenceConfig>,
+    ai: Option<AiConfig>,
+    active_voice: Mutex<Option<String>>,
     bypass: Arc<AtomicBool>,
     runtime: Mutex<Option<Runtime>>,
     routing: Mutex<Routing>,
@@ -66,16 +90,30 @@ pub struct Daemon {
 
 impl Daemon {
     pub fn new(endpoints: Vec<AudioEndpointInfo>) -> Arc<Self> {
-        Arc::new(Self {
-            endpoints: Mutex::new(endpoints),
-            dsp: Arc::new(DspConfigCell::new(DspConfig::default())),
-            inference: Mutex::new(WireInferenceConfig {
+        let ai = ai_config_from_env();
+        let inference = match ai.as_ref() {
+            Some(config) => WireInferenceConfig {
+                model: crate::wire::WireModelKind::MeanVc2,
+                backend: crate::wire::WireBackend::CpuOnly,
+                max_threads: config.max_threads,
+                pin_efficiency_cores: config.pin_efficiency_cores,
+                chunk_ms: config.chunk_ms,
+            },
+            None => WireInferenceConfig {
                 model: crate::wire::WireModelKind::Bypass,
                 backend: crate::wire::WireBackend::CpuOnly,
                 max_threads: 1,
                 pin_efficiency_cores: false,
                 chunk_ms: 40,
-            }),
+            },
+        };
+        let active_voice = ai.as_ref().map(|_| "builtin-meanvc2".to_string());
+        Arc::new(Self {
+            endpoints: Mutex::new(endpoints),
+            dsp: Arc::new(DspConfigCell::new(DspConfig::default())),
+            inference: Mutex::new(inference),
+            ai,
+            active_voice: Mutex::new(active_voice),
             bypass: Arc::new(AtomicBool::new(false)),
             runtime: Mutex::new(None),
             routing: Mutex::new(Routing {
@@ -143,6 +181,15 @@ impl Daemon {
         }
     }
 
+    fn restart_runtime(&self) {
+        let (input, output, monitor) = self.routing();
+        if let (Some(input), Some(output)) = (input, output) {
+            if let Err(error) = self.start_runtime(&input, &output, monitor.as_deref()) {
+                self.set_fault(error.code, error.message);
+            }
+        }
+    }
+
     pub fn start_runtime(
         &self,
         input_id: &str,
@@ -178,12 +225,18 @@ impl Daemon {
             None => None,
         };
 
+        let ai = if lock(&self.inference).model == crate::wire::WireModelKind::MeanVc2 {
+            self.ai.clone()
+        } else {
+            None
+        };
         match Runtime::start(
             input.clone(),
             output.clone(),
             monitor.clone(),
             Arc::clone(&self.dsp),
             Arc::clone(&self.bypass),
+            ai,
         ) {
             Ok(runtime) => {
                 self.set_routing(
@@ -311,22 +364,27 @@ impl Daemon {
                 Ok(WireOk::new(self.snapshot()))
             }
             WireRequest::UpdateInferenceConfig { config } => {
-                if config.model != crate::wire::WireModelKind::Bypass {
+                if config.model != crate::wire::WireModelKind::Bypass && self.ai.is_none() {
                     return Err(WireErr::new(
                         "MODEL_NOT_LOADED",
-                        "当前构建没有加载 MeanVC 2/LLVC 权重，只支持纯 DSP 模式",
+                        "当前进程没有配置 MeanVC 2 模型目录与音色嵌入，只支持纯 DSP 模式",
                     ));
                 }
-                // Persist the preference so the consumer UI does not snap back
-                // to CpuOnly on the next snapshot. Actual DirectML execution
-                // starts only when an inference model is wired in W2-A.
                 *lock(&self.inference) = config;
+                self.restart_runtime();
                 Ok(WireOk::new(self.snapshot()))
             }
-            WireRequest::SelectVoice { voice_id } => Err(WireErr::new(
-                "VOICE_NOT_LOADED",
-                format!("音色 {voice_id} 未加载：音色资产管线尚未接入"),
-            )),
+            WireRequest::SelectVoice { voice_id } => {
+                if voice_id == "builtin-meanvc2" && self.ai.is_some() {
+                    *lock(&self.active_voice) = Some(voice_id);
+                    Ok(WireOk::new(self.snapshot()))
+                } else {
+                    Err(WireErr::new(
+                        "VOICE_NOT_LOADED",
+                        format!("音色 {voice_id} 未加载：音色资产管线尚未接入"),
+                    ))
+                }
+            }
             WireRequest::SetBypass { enabled } => {
                 self.set_bypass(enabled);
                 Ok(WireOk::new(self.snapshot()))

@@ -15,7 +15,7 @@ use windows::Win32::System::Threading::{
 use super::{lock, Daemon, STATE_FAULTED, STATE_RECOVERING, STATE_RUNNING, STATE_STARTING};
 use crate::wire::{
     WireCounters, WireDspConfig, WireEndpoint, WireFlow, WireHotkey, WireIsolation, WireMetrics,
-    WireRouting, WireRunState, WireSnapshot, WireVoice,
+    WireModelKind, WireRouting, WireRunState, WireSnapshot, WireVoice,
 };
 
 pub(super) fn state_name(state: u8) -> WireRunState {
@@ -129,7 +129,7 @@ impl Daemon {
                 monitor: true,
                 hotkeys: false,
                 voice_import: false,
-                ai_voice: false,
+                ai_voice: self.ai.is_some(),
             },
             endpoints: endpoints.iter().map(wire_endpoint).collect(),
             routing: WireRouting {
@@ -139,12 +139,29 @@ impl Daemon {
             },
             dsp: wire_dsp(self.dsp.load()),
             inference: *lock(&self.inference),
-            voices: Vec::<WireVoice>::new(),
-            active_voice_id: None,
+            voices: if self.ai.is_some() {
+                vec![WireVoice {
+                    schema_version: 1,
+                    voice_id: "builtin-meanvc2".to_string(),
+                    display_name: "内置·清澈".to_string(),
+                    model_kind: WireModelKind::MeanVc2,
+                    embedding_dim: 256,
+                    default_pitch_shift_semitones: 0.0,
+                    hotkey: None,
+                    built_in: true,
+                    reference_seconds: None,
+                }]
+            } else {
+                Vec::new()
+            },
+            active_voice_id: lock(&self.active_voice).clone(),
             hotkeys: Vec::<WireHotkey>::new(),
             isolation: WireIsolation {
                 cpu_only: true,
-                efficiency_cores_pinned: false,
+                efficiency_cores_pinned: self
+                    .ai
+                    .as_ref()
+                    .map_or(false, |config| config.pin_efficiency_cores),
                 dgpu_pct: 0.0,
                 dgpu_vram_mb: 0,
             },

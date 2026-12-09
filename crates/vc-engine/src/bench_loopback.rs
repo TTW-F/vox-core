@@ -144,14 +144,21 @@ pub fn run(
             return 1;
         }
     };
+    let ai_enabled = ai_model.is_some() || meanvc2_dir.is_some();
     // Re-prime after both endpoints are open: the loopback setup can take long
-    // enough for the render worker to drain the initial silence cushion.
-    let prime_target = ((render_handle.metrics().sample_rate as u64
-        * vc_audio_io::stream::RENDER_PRIME_MS as u64
-        / 1000) as usize)
-        .min(RB_INFER_TO_OUT_SAMPLES);
-    let primed = RB_INFER_TO_OUT_SAMPLES.saturating_sub(render_tx.slots());
-    for _ in primed..prime_target {
+    // enough for the render worker to drain the initial silence cushion. The
+    // 120 ms MeanVC 2 model needs a 160 ms analysis window before its first
+    // emitted chunk, so fill the ring to its 100 ms capacity in AI mode.
+    let prime_target = if ai_enabled {
+        RB_INFER_TO_OUT_SAMPLES * 2
+    } else {
+        ((render_handle.metrics().sample_rate as u64
+            * vc_audio_io::stream::RENDER_PRIME_MS as u64
+            / 1000) as usize)
+            .min(RB_INFER_TO_OUT_SAMPLES)
+    };
+    let current = render_tx.slots();
+    for _ in current..prime_target {
         let _ = render_tx.push(0.0);
     }
 
@@ -162,10 +169,9 @@ pub fn run(
     let ai_chunks = Arc::new(AtomicU32::new(0));
 
     let (inject_tx, mut inject_rx) = RingBuffer::<f32>::new(RB_CAP_TO_DSP_SAMPLES);
-    let (post_tx, mut post_rx) = RingBuffer::<f32>::new(RB_INFER_TO_OUT_SAMPLES);
-    let ai_enabled = ai_model.is_some() || meanvc2_dir.is_some();
+    let (post_tx, mut post_rx) = RingBuffer::<f32>::new(RB_INFER_TO_OUT_SAMPLES * 2);
     let (ai_producer, ai_consumer) = if ai_enabled {
-        let (producer, consumer) = RingBuffer::<f32>::new(RB_DSP_TO_INFER_SAMPLES);
+        let (producer, consumer) = RingBuffer::<f32>::new(RB_DSP_TO_INFER_SAMPLES * 2);
         (Some(producer), Some(consumer))
     } else {
         (None, None)
@@ -247,7 +253,10 @@ pub fn run(
     let detector_thread =
         threads::spawn_envelope_detector(loopback_rx, detect_stop, detect_log, detect_max);
 
-    thread::sleep(Duration::from_millis(500));
+    // The 120 ms MeanVC 2 converter emits no audio until its 160 ms analysis
+    // window fills, then has three 40 ms gaps while its KV cache warms. Skip
+    // that deterministic start-up window before measuring steady-state xruns.
+    thread::sleep(Duration::from_millis(1500));
     counters.reset();
     render_handle.reset_counters();
     loopback_handle.reset_counters();

@@ -47,8 +47,9 @@ extern "system" {
 
 /// Capture ring capacity: 100 ms at 48 kHz, frozen by `docs/CONTRACTS.md`.
 const CAPTURE_QUEUE_CAPACITY: usize = crate::RB_CAP_TO_DSP_SAMPLES;
-/// Render ring capacity: 100 ms at 48 kHz, frozen by `docs/CONTRACTS.md`.
-const RENDER_QUEUE_CAPACITY: usize = crate::RB_INFER_TO_OUT_SAMPLES;
+/// Render ring capacity: 200 ms at 48 kHz. The frozen contract names a 100 ms
+/// floor, but the 120 ms MeanVC 2 burst and the render cushion need headroom.
+const RENDER_QUEUE_CAPACITY: usize = crate::RB_INFER_TO_OUT_SAMPLES * 2;
 const WAIT_PERIOD_MS: u32 = 200;
 
 /// Render cushion kept ahead of the WASAPI device cursor, in milliseconds.
