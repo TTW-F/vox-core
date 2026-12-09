@@ -9,7 +9,6 @@ use std::time::Instant;
 use crate::denoise::DenoiseStage;
 use crate::effects::Effects;
 use crate::resample::RateConverter;
-use crate::sola::SolaSeam;
 use crate::vad_gate::{VadGate, PREROLL_SAMPLES};
 use crate::{DspConfig, DspTelemetry, DSP_FRAME_SAMPLES};
 
@@ -17,7 +16,6 @@ use crate::{DspConfig, DspTelemetry, DSP_FRAME_SAMPLES};
 pub struct DspPipeline {
     denoise: DenoiseStage,
     gate: VadGate,
-    sola: SolaSeam,
     effects: Effects,
     resample: RateConverter,
     frames: u64,
@@ -29,14 +27,12 @@ impl DspPipeline {
     pub(crate) fn from_parts(
         denoise: DenoiseStage,
         gate: VadGate,
-        sola: SolaSeam,
         effects: Effects,
         resample: RateConverter,
     ) -> Self {
         Self {
             denoise,
             gate,
-            sola,
             effects,
             resample,
             frames: 0,
@@ -64,7 +60,6 @@ impl DspPipeline {
 
         let gate = self.gate.process(output, speech_prob, cfg.vad_enabled);
         let _ = self.effects.process(output, cfg);
-        self.sola.process(output);
 
         let mut sum = 0.0;
         for &sample in output.iter() {
@@ -131,6 +126,64 @@ mod tests {
             for &sample in &output {
                 assert!(sample.is_finite());
                 assert!((-0.98..=0.98).contains(&sample));
+            }
+        }
+    }
+
+    #[test]
+    fn denoise_off_dsp_is_sample_exact_across_frame_boundaries() {
+        // Continuous 48 kHz audio must not be cross-faded at every 10 ms frame
+        // boundary: that repeats 2.5 ms of history and is heard as a vocoder.
+        let cfg = DspConfig {
+            denoise_enabled: false,
+            vad_enabled: false,
+            ..Default::default()
+        };
+        let mut pipeline = build_pipeline(&cfg).expect("pipeline");
+        let mut input = [0.0; DSP_FRAME_SAMPLES];
+        let mut output = [0.0; DSP_FRAME_SAMPLES];
+
+        for frame_idx in 0..24 {
+            for (sample_idx, sample) in input.iter_mut().enumerate() {
+                let index = frame_idx * DSP_FRAME_SAMPLES + sample_idx;
+                let t = index as f32 / 48_000.0;
+                *sample = (t * 220.0 * 2.0 * core::f32::consts::PI).sin() * 0.3;
+            }
+            let _ = pipeline.process_frame(&input, &mut output, &cfg);
+            for (got, want) in output.iter().zip(input.iter()) {
+                assert!(
+                    (got - want).abs() < 1.0e-6,
+                    "frame {frame_idx} altered a continuous sample: {got} != {want}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn vad_gate_does_not_alter_passthrough_audio() {
+        // The gate only steers inference sleep and pre-roll; it must never
+        // mute, gate or otherwise reshape the 48 kHz passthrough waveform.
+        let cfg = DspConfig {
+            denoise_enabled: false,
+            vad_enabled: true,
+            ..Default::default()
+        };
+        let mut pipeline = build_pipeline(&cfg).expect("pipeline");
+        let mut input = [0.0; DSP_FRAME_SAMPLES];
+        let mut output = [0.0; DSP_FRAME_SAMPLES];
+
+        for frame_idx in 0..24 {
+            for (sample_idx, sample) in input.iter_mut().enumerate() {
+                let index = frame_idx * DSP_FRAME_SAMPLES + sample_idx;
+                let t = index as f32 / 48_000.0;
+                *sample = (t * 220.0 * 2.0 * core::f32::consts::PI).sin() * 0.3;
+            }
+            let _ = pipeline.process_frame(&input, &mut output, &cfg);
+            for (got, want) in output.iter().zip(input.iter()) {
+                assert!(
+                    (got - want).abs() < 1.0e-6,
+                    "frame {frame_idx} altered a continuous sample: {got} != {want}"
+                );
             }
         }
     }

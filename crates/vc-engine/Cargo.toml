@@ -14,6 +14,8 @@ vc-inference = { path = "../vc-inference" }
 thiserror.workspace = true
 rtrb.workspace = true
 windows.workspace = true
+serde.workspace = true
+serde_json.workspace = true
 
 [lints]
 workspace = true

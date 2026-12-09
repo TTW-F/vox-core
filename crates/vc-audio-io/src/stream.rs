@@ -9,7 +9,7 @@ use crate::device;
 use crate::error::AudioIoError;
 use crate::resample::MonoConverter;
 use crate::rt_loop::RtCounters;
-use crate::{AudioEndpointInfo, EndpointFlow, StreamMetrics, DSP_FRAME_SAMPLES};
+use crate::{AudioEndpointInfo, EndpointFlow, StreamMetrics};
 use std::ffi::c_void;
 use std::ptr::null;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -51,6 +51,20 @@ const CAPTURE_QUEUE_CAPACITY: usize = crate::RB_CAP_TO_DSP_SAMPLES;
 const RENDER_QUEUE_CAPACITY: usize = crate::RB_INFER_TO_OUT_SAMPLES;
 const WAIT_PERIOD_MS: u32 = 200;
 
+/// Render cushion kept ahead of the WASAPI device cursor, in milliseconds.
+///
+/// A shared-mode virtual device such as Voicemeeter services a 128-frame
+/// (2.667 ms) period while the DSP thread produces 480-frame (10 ms) bursts.
+/// Keeping only one period of cushion makes every burst boundary a coin flip;
+/// 20 ms absorbs both the cadence mismatch and thread-scheduling jitter.
+pub const RENDER_CUSHION_MS: u32 = 20;
+
+/// Initial render-ring fill applied at stream open, in milliseconds.
+///
+/// The render worker starts inside [`open`] before the DSP thread exists, so
+/// the ring must already hold enough silence to survive endpoint setup.
+pub const RENDER_PRIME_MS: u32 = 25;
+
 /// Queue half owned by the streaming worker.
 enum WorkerHalf {
     Capture(Producer<f32>),
@@ -68,6 +82,7 @@ struct Prepared {
     metrics: StreamMetrics,
     buffer_frames: u32,
     period_frames: usize,
+    cushion_frames: usize,
     channels: usize,
     client: IAudioClient,
     capture: Option<IAudioCaptureClient>,
@@ -140,10 +155,17 @@ impl StreamHandle {
 pub fn open(endpoint: AudioEndpointInfo) -> Result<StreamHandle, AudioIoError> {
     let (capture_producer, capture_consumer) = RingBuffer::<f32>::new(CAPTURE_QUEUE_CAPACITY);
     let (mut render_producer, render_consumer) = RingBuffer::<f32>::new(RENDER_QUEUE_CAPACITY);
-    // Prime the render ring with one 10 ms silence frame so the WASAPI worker's
-    // first event does not count a startup underrun before the DSP thread is up.
+    // Prime the render ring with a real cushion so the WASAPI worker's first
+    // events do not count startup underruns before the DSP thread is up.
     if endpoint.flow == EndpointFlow::Render {
-        for _ in 0..DSP_FRAME_SAMPLES {
+        let rate = if endpoint.sample_rate == 0 {
+            crate::INTERNAL_SAMPLE_RATE
+        } else {
+            endpoint.sample_rate
+        };
+        let prime =
+            ((rate as u64 * RENDER_PRIME_MS as u64 / 1000) as usize).min(RENDER_QUEUE_CAPACITY);
+        for _ in 0..prime {
             let _ = render_producer.push(0.0);
         }
     }
@@ -384,6 +406,7 @@ fn setup(
         overruns: 0,
         underruns: 0,
     };
+    let cushion_frames = ((rate as u64 * RENDER_CUSHION_MS as u64 / 1000) as usize).max(1);
 
     unsafe { client.Start()? };
 
@@ -391,6 +414,7 @@ fn setup(
         metrics,
         buffer_frames,
         period_frames,
+        cushion_frames,
         channels,
         client,
         capture,

@@ -141,8 +141,13 @@ pub fn run(
         }
     };
     // Re-prime after both endpoints are open: the loopback setup can take long
-    // enough for the render worker to drain the initial silence frame.
-    for _ in 0..vc_protocol::audio::DSP_FRAME_SAMPLES {
+    // enough for the render worker to drain the initial silence cushion.
+    let prime_target = ((render_handle.metrics().sample_rate as u64
+        * vc_audio_io::stream::RENDER_PRIME_MS as u64
+        / 1000) as usize)
+        .min(RB_INFER_TO_OUT_SAMPLES);
+    let primed = RB_INFER_TO_OUT_SAMPLES.saturating_sub(render_tx.slots());
+    for _ in primed..prime_target {
         let _ = render_tx.push(0.0);
     }
 

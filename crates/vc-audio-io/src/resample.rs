@@ -17,7 +17,6 @@ pub(crate) struct ResampleState {
     in_acc: Vec<f32>,
     out_acc: Vec<f32>,
     io: Vec<f32>,
-    input_frames: usize,
     output_frames: usize,
 }
 
@@ -41,7 +40,7 @@ impl MonoConverter {
 
     /// Converter for a render endpoint: 48 kHz -> device rate.
     pub(crate) fn render(device_rate: u32) -> Result<Self, AudioIoError> {
-        Self::new(INTERNAL_SAMPLE_RATE, device_rate, FixedAsync::Output)
+        Self::new(INTERNAL_SAMPLE_RATE, device_rate, FixedAsync::Input)
     }
 
     fn new(src: u32, dst: u32, fixed: FixedAsync) -> Result<Self, AudioIoError> {
@@ -62,14 +61,15 @@ impl MonoConverter {
         )?;
         let input_frames = inner.input_frames_next();
         let output_frames = inner.output_frames_next();
-        let io_len = input_frames.max(output_frames).max(1);
+        // rubato may vary the free side by a sample between calls; keep a
+        // margin so the per-call resize never allocates on the audio thread.
+        let io_len = input_frames.max(output_frames).max(1) + 64;
 
         Ok(Self::Resample(Box::new(ResampleState {
             inner,
             in_acc: Vec::with_capacity(io_len * 2),
             out_acc: Vec::with_capacity(io_len * 2),
             io: vec![0.0; io_len],
-            input_frames,
             output_frames,
         })))
     }
@@ -83,7 +83,7 @@ impl MonoConverter {
     pub(crate) fn source_frames_next(&self) -> usize {
         match self {
             Self::Passthrough { .. } => PROCESSING_CHUNK,
-            Self::Resample(state) => state.input_frames,
+            Self::Resample(state) => state.inner.input_frames_next(),
         }
     }
 
@@ -110,23 +110,28 @@ impl MonoConverter {
                     in_acc,
                     out_acc,
                     io,
-                    input_frames,
-                    output_frames,
+                    ..
                 } = &mut **state;
                 in_acc.extend_from_slice(input);
                 let mut produced = 0usize;
 
-                while in_acc.len() >= *input_frames {
-                    let chunk = &in_acc[..*input_frames];
+                loop {
+                    // The free side of a fixed-async resampler can vary by one
+                    // sample between steps, so both sizes are queried live.
+                    let in_frames = inner.input_frames_next();
+                    let out_frames = inner.output_frames_next();
+                    if in_acc.len() < in_frames {
+                        break;
+                    }
+                    let chunk = &in_acc[..in_frames];
                     let in_channels = [chunk];
-                    let in_adapter =
-                        SequentialSliceOfSlices::new(&in_channels, 1, *input_frames)
-                            .map_err(|_| AudioIoError::resample("input adapter size mismatch"))?;
+                    let in_adapter = SequentialSliceOfSlices::new(&in_channels, 1, in_frames)
+                        .map_err(|_| AudioIoError::resample("input adapter size mismatch"))?;
 
-                    io.resize(*output_frames, 0.0);
+                    io.resize(out_frames, 0.0);
                     let mut out_channels = [io.as_mut_slice()];
                     let mut out_adapter =
-                        SequentialSliceOfSlices::new_mut(&mut out_channels, 1, *output_frames)
+                        SequentialSliceOfSlices::new_mut(&mut out_channels, 1, out_frames)
                             .map_err(|_| AudioIoError::resample("output adapter size mismatch"))?;
 
                     let (consumed, written) =
@@ -155,6 +160,31 @@ impl MonoConverter {
                 count
             }
         }
+    }
+
+    /// Number of converted frames waiting to be rendered.
+    pub(crate) fn buffered_out(&self) -> usize {
+        match self {
+            Self::Passthrough { out_acc } => out_acc.len(),
+            Self::Resample(state) => state.out_acc.len(),
+        }
+    }
+
+    /// Move at most `out.len()` buffered frames into `out`, keeping the rest
+    /// for the next render tick. Returns the count moved.
+    pub(crate) fn pull_into(&mut self, out: &mut [f32]) -> usize {
+        let count = self.buffered_out().min(out.len());
+        match self {
+            Self::Passthrough { out_acc } => {
+                out[..count].copy_from_slice(&out_acc[..count]);
+                out_acc.drain(..count);
+            }
+            Self::Resample(state) => {
+                out[..count].copy_from_slice(&state.out_acc[..count]);
+                state.out_acc.drain(..count);
+            }
+        }
+        count
     }
 
     /// Maximum number of destination frames produced per conversion step.
@@ -219,5 +249,21 @@ mod tests {
     fn zero_rate_is_treated_as_passthrough() {
         let converter = MonoConverter::render(0).expect("construct");
         assert!(converter.is_passthrough());
+    }
+
+    #[test]
+    fn pull_into_keeps_unconsumed_frames_for_the_next_tick() {
+        let mut converter = MonoConverter::capture(INTERNAL_SAMPLE_RATE).expect("construct");
+        converter.push_source(&[1.0, 2.0, 3.0, 4.0]).expect("push");
+
+        let mut first = [0.0; 2];
+        assert_eq!(converter.pull_into(&mut first), 2);
+        assert_eq!(first, [1.0, 2.0]);
+        assert_eq!(converter.buffered_out(), 2);
+
+        let mut second = [0.0; 4];
+        assert_eq!(converter.pull_into(&mut second), 2);
+        assert_eq!(second, [3.0, 4.0, 0.0, 0.0]);
+        assert_eq!(converter.buffered_out(), 0);
     }
 }

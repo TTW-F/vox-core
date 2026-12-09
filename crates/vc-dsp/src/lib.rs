@@ -2,9 +2,9 @@
 //!
 //! Stages: DeepFilterNet3 denoise (RNNoise 0.2 fallback) -> probability/energy
 //! VAD with 40 ms pre-roll and hangover sleep gate -> gain/band-pass/soft-clip/
-//! limiter effects -> SOLA seam smoothing. All reusable buffers are allocated
-//! once at construction; the per-frame real-time path performs stack arithmetic
-//! only.
+//! limiter effects. All reusable buffers are allocated once at construction;
+//! the per-frame real-time path performs stack arithmetic only. Chunk-seam SOLA
+//! belongs to the 16 kHz inference lane, never to this continuous 48 kHz path.
 
 #![deny(unsafe_code)]
 

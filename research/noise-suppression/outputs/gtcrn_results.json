@@ -1,0 +1,95 @@
+{
+  "speech_env": {
+    "input_dnsmos": {
+      "ovrl_mos": 2.326,
+      "sig_mos": 2.664,
+      "bak_mos": 3.578,
+      "p808_mos": 2.9
+    },
+    "output_dnsmos": {
+      "ovrl_mos": 2.403,
+      "sig_mos": 2.727,
+      "bak_mos": 3.659,
+      "p808_mos": 2.955
+    },
+    "timing": {
+      "blocks": 422,
+      "mean_ms": 0.952,
+      "p95_ms": 1.254,
+      "p99_ms": 25.534,
+      "max_ms": 29.103,
+      "rtf": 0.0952,
+      "audio_s": 4.24,
+      "out_sr": 16000,
+      "out_s": 4.24
+    },
+    "attenuation": {
+      "overall_delta_db": -3.75,
+      "active_delta_db": -0.57,
+      "loud_delta_db": -0.21,
+      "keyboard_band_delta_db": -1.04
+    }
+  },
+  "noise_only": {
+    "input_dnsmos": {
+      "ovrl_mos": 1.091,
+      "sig_mos": 1.092,
+      "bak_mos": 1.197,
+      "p808_mos": 2.495
+    },
+    "output_dnsmos": {
+      "ovrl_mos": 1.365,
+      "sig_mos": 1.686,
+      "bak_mos": 3.529,
+      "p808_mos": 2.427
+    },
+    "timing": {
+      "blocks": 985,
+      "mean_ms": 0.684,
+      "p95_ms": 1.258,
+      "p99_ms": 5.351,
+      "max_ms": 21.294,
+      "rtf": 0.0684,
+      "audio_s": 9.87,
+      "out_sr": 16000,
+      "out_s": 9.87
+    },
+    "attenuation": {
+      "overall_delta_db": -33.37,
+      "active_delta_db": -38.94,
+      "loud_delta_db": -45.16,
+      "keyboard_band_delta_db": -46.64
+    }
+  },
+  "noise_speech_env": {
+    "input_dnsmos": {
+      "ovrl_mos": 1.282,
+      "sig_mos": 1.802,
+      "bak_mos": 1.58,
+      "p808_mos": 2.315
+    },
+    "output_dnsmos": {
+      "ovrl_mos": 2.194,
+      "sig_mos": 2.451,
+      "bak_mos": 3.777,
+      "p808_mos": 2.415
+    },
+    "timing": {
+      "blocks": 732,
+      "mean_ms": 0.694,
+      "p95_ms": 1.097,
+      "p99_ms": 8.016,
+      "max_ms": 27.086,
+      "rtf": 0.0694,
+      "audio_s": 7.34,
+      "out_sr": 16000,
+      "out_s": 7.34
+    },
+    "attenuation": {
+      "overall_delta_db": -14.29,
+      "active_delta_db": -13.15,
+      "loud_delta_db": -11.22,
+      "keyboard_band_delta_db": -31.7
+    }
+  }
+}

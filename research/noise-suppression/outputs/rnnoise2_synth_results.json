@@ -1,0 +1,35 @@
+{
+  "0": {
+    "stoi": 0.7049,
+    "si_sdr": 7.5,
+    "dnsmos": {
+      "ovrl_mos": 2.606,
+      "sig_mos": 2.893,
+      "bak_mos": 3.895,
+      "p808_mos": 2.853
+    },
+    "lag_ms": 19.98
+  },
+  "5": {
+    "stoi": 0.753,
+    "si_sdr": 8.64,
+    "dnsmos": {
+      "ovrl_mos": 2.686,
+      "sig_mos": 2.962,
+      "bak_mos": 3.954,
+      "p808_mos": 2.974
+    },
+    "lag_ms": 19.98
+  },
+  "10": {
+    "stoi": 0.7853,
+    "si_sdr": 9.12,
+    "dnsmos": {
+      "ovrl_mos": 2.726,
+      "sig_mos": 2.999,
+      "bak_mos": 3.952,
+      "p808_mos": 3.142
+    },
+    "lag_ms": 20.0
+  }
+}

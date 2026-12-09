@@ -1,0 +1,98 @@
+{
+  "speech_env": {
+    "input_dnsmos": {
+      "ovrl_mos": 2.326,
+      "sig_mos": 2.664,
+      "bak_mos": 3.578,
+      "p808_mos": 2.9
+    },
+    "output_dnsmos": {
+      "ovrl_mos": 2.7,
+      "sig_mos": 2.968,
+      "bak_mos": 3.975,
+      "p808_mos": 3.069
+    },
+    "timing": {
+      "blocks": 422,
+      "mean_ms": 2.117,
+      "p95_ms": 2.859,
+      "p99_ms": 7.557,
+      "max_ms": 17.842,
+      "rtf": 0.2117,
+      "total_wall_s": 0.894,
+      "audio_s": 4.24,
+      "speedup": 4.7
+    },
+    "attenuation": {
+      "overall_delta_db": -6.75,
+      "active_delta_db": -4.11,
+      "loud_delta_db": -3.36,
+      "keyboard_band_delta_db": -1.39
+    },
+    "out_duration_s": 4.24
+  },
+  "noise_only": {
+    "input_dnsmos": {
+      "ovrl_mos": 1.091,
+      "sig_mos": 1.092,
+      "bak_mos": 1.197,
+      "p808_mos": 2.495
+    },
+    "output_dnsmos": {
+      "ovrl_mos": 1.939,
+      "sig_mos": 2.502,
+      "bak_mos": 3.931,
+      "p808_mos": 2.231
+    },
+    "timing": {
+      "blocks": 985,
+      "mean_ms": 2.107,
+      "p95_ms": 2.705,
+      "p99_ms": 3.293,
+      "max_ms": 29.368,
+      "rtf": 0.2107,
+      "total_wall_s": 2.076,
+      "audio_s": 9.87,
+      "speedup": 4.8
+    },
+    "attenuation": {
+      "overall_delta_db": -80.08,
+      "active_delta_db": -88.52,
+      "loud_delta_db": -93.06,
+      "keyboard_band_delta_db": -80.56
+    },
+    "out_duration_s": 9.87
+  },
+  "noise_speech_env": {
+    "input_dnsmos": {
+      "ovrl_mos": 1.282,
+      "sig_mos": 1.802,
+      "bak_mos": 1.58,
+      "p808_mos": 2.315
+    },
+    "output_dnsmos": {
+      "ovrl_mos": 2.53,
+      "sig_mos": 2.796,
+      "bak_mos": 3.891,
+      "p808_mos": 2.988
+    },
+    "timing": {
+      "blocks": 732,
+      "mean_ms": 2.113,
+      "p95_ms": 2.616,
+      "p99_ms": 16.708,
+      "max_ms": 25.099,
+      "rtf": 0.2113,
+      "total_wall_s": 1.547,
+      "audio_s": 7.34,
+      "speedup": 4.7
+    },
+    "attenuation": {
+      "overall_delta_db": -16.59,
+      "active_delta_db": -13.15,
+      "loud_delta_db": -11.37,
+      "keyboard_band_delta_db": -27.15
+    },
+    "out_duration_s": 7.34
+  }
+}

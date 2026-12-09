@@ -23,3 +23,15 @@ models/weights/deepfilternet3/
 
 # Benchmark reports
 bench/reports/
+
+# Nested research probe workspaces and model payloads (local evidence only)
+research/noise-suppression/dfn*
+research/noise-suppression/*-probe/
+research/noise-suppression/tools/
+research/**/target/
+research/**/models/
+research/**/*.hdf5
+research/**/*.raw
+
+# Legacy scratch prototype
+prototype.html

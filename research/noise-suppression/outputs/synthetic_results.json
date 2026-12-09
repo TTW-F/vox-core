@@ -1,0 +1,212 @@
+[
+  {
+    "snr_db": 0,
+    "method": "noisy",
+    "lag_ms": 0.0,
+    "stoi": 0.5225,
+    "si_sdr_db": -2.94,
+    "lsd_db": 29.6,
+    "dnsmos": {
+      "ovrl_mos": 1.093,
+      "sig_mos": 1.21,
+      "bak_mos": 1.083,
+      "p808_mos": 2.468
+    }
+  },
+  {
+    "snr_db": 0,
+    "method": "rnnoise",
+    "lag_ms": 9.98,
+    "stoi": 0.578,
+    "si_sdr_db": 5.78,
+    "lsd_db": 17.19,
+    "dnsmos": {
+      "ovrl_mos": 2.027,
+      "sig_mos": 2.607,
+      "bak_mos": 2.955,
+      "p808_mos": 2.601
+    }
+  },
+  {
+    "snr_db": 0,
+    "method": "dpdfnet2_48k",
+    "lag_ms": 40.0,
+    "stoi": 0.7362,
+    "si_sdr_db": 14.04,
+    "lsd_db": 23.86,
+    "dnsmos": {
+      "ovrl_mos": 2.615,
+      "sig_mos": 2.875,
+      "bak_mos": 3.979,
+      "p808_mos": 3.11
+    }
+  },
+  {
+    "snr_db": 0,
+    "method": "gtcrn",
+    "lag_ms": 0.0,
+    "stoi": 0.6784,
+    "si_sdr_db": 10.85,
+    "lsd_db": 13.73,
+    "dnsmos": {
+      "ovrl_mos": 2.158,
+      "sig_mos": 2.535,
+      "bak_mos": 3.594,
+      "p808_mos": 2.6
+    }
+  },
+  {
+    "snr_db": 0,
+    "method": "ulunas",
+    "lag_ms": 0.0,
+    "stoi": 0.7246,
+    "si_sdr_db": 12.9,
+    "lsd_db": 16.55,
+    "dnsmos": {
+      "ovrl_mos": 2.439,
+      "sig_mos": 2.71,
+      "bak_mos": 3.913,
+      "p808_mos": 2.87
+    }
+  },
+  {
+    "snr_db": 5,
+    "method": "noisy",
+    "lag_ms": 0.0,
+    "stoi": 0.589,
+    "si_sdr_db": 2.05,
+    "lsd_db": 25.84,
+    "dnsmos": {
+      "ovrl_mos": 1.186,
+      "sig_mos": 1.325,
+      "bak_mos": 1.077,
+      "p808_mos": 2.555
+    }
+  },
+  {
+    "snr_db": 5,
+    "method": "rnnoise",
+    "lag_ms": 9.98,
+    "stoi": 0.6447,
+    "si_sdr_db": 8.24,
+    "lsd_db": 16.37,
+    "dnsmos": {
+      "ovrl_mos": 2.307,
+      "sig_mos": 2.727,
+      "bak_mos": 3.35,
+      "p808_mos": 2.492
+    }
+  },
+  {
+    "snr_db": 5,
+    "method": "dpdfnet2_48k",
+    "lag_ms": 40.0,
+    "stoi": 0.7974,
+    "si_sdr_db": 16.58,
+    "lsd_db": 23.16,
+    "dnsmos": {
+      "ovrl_mos": 2.584,
+      "sig_mos": 2.824,
+      "bak_mos": 3.912,
+      "p808_mos": 3.046
+    }
+  },
+  {
+    "snr_db": 5,
+    "method": "gtcrn",
+    "lag_ms": 0.0,
+    "stoi": 0.7278,
+    "si_sdr_db": 14.16,
+    "lsd_db": 13.67,
+    "dnsmos": {
+      "ovrl_mos": 2.381,
+      "sig_mos": 2.792,
+      "bak_mos": 3.669,
+      "p808_mos": 2.627
+    }
+  },
+  {
+    "snr_db": 5,
+    "method": "ulunas",
+    "lag_ms": 0.0,
+    "stoi": 0.7731,
+    "si_sdr_db": 15.53,
+    "lsd_db": 16.42,
+    "dnsmos": {
+      "ovrl_mos": 2.546,
+      "sig_mos": 2.805,
+      "bak_mos": 3.88,
+      "p808_mos": 2.848
+    }
+  },
+  {
+    "snr_db": 10,
+    "method": "noisy",
+    "lag_ms": 0.0,
+    "stoi": 0.6547,
+    "si_sdr_db": 7.05,
+    "lsd_db": 22.28,
+    "dnsmos": {
+      "ovrl_mos": 1.246,
+      "sig_mos": 1.501,
+      "bak_mos": 1.141,
+      "p808_mos": 2.53
+    }
+  },
+  {
+    "snr_db": 10,
+    "method": "rnnoise",
+    "lag_ms": 9.98,
+    "stoi": 0.7241,
+    "si_sdr_db": 9.39,
+    "lsd_db": 15.75,
+    "dnsmos": {
+      "ovrl_mos": 2.346,
+      "sig_mos": 2.719,
+      "bak_mos": 3.467,
+      "p808_mos": 2.721
+    }
+  },
+  {
+    "snr_db": 10,
+    "method": "dpdfnet2_48k",
+    "lag_ms": 40.0,
+    "stoi": 0.8504,
+    "si_sdr_db": 19.05,
+    "lsd_db": 21.81,
+    "dnsmos": {
+      "ovrl_mos": 2.703,
+      "sig_mos": 2.943,
+      "bak_mos": 3.946,
+      "p808_mos": 2.993
+    }
+  },
+  {
+    "snr_db": 10,
+    "method": "gtcrn",
+    "lag_ms": 0.0,
+    "stoi": 0.7738,
+    "si_sdr_db": 16.94,
+    "lsd_db": 13.98,
+    "dnsmos": {
+      "ovrl_mos": 2.542,
+      "sig_mos": 2.882,
+      "bak_mos": 3.792,
+      "p808_mos": 2.714
+    }
+  },
+  {
+    "snr_db": 10,
+    "method": "ulunas",
+    "lag_ms": 0.0,
+    "stoi": 0.8296,
+    "si_sdr_db": 17.98,
+    "lsd_db": 16.27,
+    "dnsmos": {
+      "ovrl_mos": 2.532,
+      "sig_mos": 2.792,
+      "bak_mos": 3.85,
+      "p808_mos": 2.839
+    }
+  }
+]

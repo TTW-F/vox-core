@@ -1,0 +1,65 @@
+{
+  "0": {
+    "stoi": 0.6836,
+    "si_sdr": 10.47,
+    "dnsmos": {
+      "ovrl_mos": 2.033,
+      "sig_mos": 2.242,
+      "bak_mos": 3.711,
+      "p808_mos": 2.856
+    },
+    "timing": {
+      "frames": 397,
+      "frame_ms": 10.667,
+      "mean_ms": 0.715,
+      "p95_ms": 0.871,
+      "p99_ms": 1.055,
+      "max_ms": 1.211,
+      "rtf": 0.067,
+      "algorithmic_delay_ms": 10.67
+    },
+    "lag": 0
+  },
+  "5": {
+    "stoi": 0.7392,
+    "si_sdr": 14.54,
+    "dnsmos": {
+      "ovrl_mos": 2.296,
+      "sig_mos": 2.528,
+      "bak_mos": 3.844,
+      "p808_mos": 2.962
+    },
+    "timing": {
+      "frames": 397,
+      "frame_ms": 10.667,
+      "mean_ms": 1.52,
+      "p95_ms": 1.863,
+      "p99_ms": 24.483,
+      "max_ms": 53.251,
+      "rtf": 0.1425,
+      "algorithmic_delay_ms": 10.67
+    },
+    "lag": 0
+  },
+  "10": {
+    "stoi": 0.7879,
+    "si_sdr": 17.65,
+    "dnsmos": {
+      "ovrl_mos": 2.485,
+      "sig_mos": 2.756,
+      "bak_mos": 3.893,
+      "p808_mos": 2.893
+    },
+    "timing": {
+      "frames": 397,
+      "frame_ms": 10.667,
+      "mean_ms": 1.269,
+      "p95_ms": 1.826,
+      "p99_ms": 18.292,
+      "max_ms": 21.821,
+      "rtf": 0.119,
+      "algorithmic_delay_ms": 10.67
+    },
+    "lag": 0
+  }
+}

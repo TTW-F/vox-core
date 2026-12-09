@@ -10,8 +10,13 @@ mod bench_dsp;
 mod bench_infer;
 mod bench_loopback;
 mod bench_stats;
+mod daemon;
 mod devices;
+mod dsp_cell;
+mod pipe;
 mod pipeline;
+mod runtime;
+mod wire;
 
 use std::process::ExitCode;
 
@@ -20,6 +25,7 @@ fn main() -> ExitCode {
     let command = args.get(1).map(String::as_str).unwrap_or("help");
 
     match command {
+        "daemon" => daemon::run(&args[2..]),
         "devices" => {
             devices::print_devices();
             ExitCode::SUCCESS
@@ -48,6 +54,7 @@ fn main() -> ExitCode {
         _ => {
             println!("vc-engine {}", env!("CARGO_PKG_VERSION"));
             println!("usage:");
+            println!("  vc-engine daemon [--input <name|id>] [--output <name|id>] [--monitor <name|id>] [--selftest]");
             println!("  vc-engine devices");
             println!("  vc-engine bench-dsp --seconds 10");
             println!(

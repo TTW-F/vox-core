@@ -11,7 +11,6 @@ use crate::error::DspError;
 use crate::pipeline::DspPipeline;
 use crate::resample::RateConverter;
 use crate::rt_guard::RtGainRamp;
-use crate::sola::SolaSeam;
 use crate::vad_gate::VadGate;
 use crate::DspConfig;
 
@@ -27,7 +26,6 @@ pub fn build_pipeline(_cfg: &DspConfig) -> Result<DspPipeline, DspError> {
     Ok(DspPipeline::from_parts(
         DenoiseStage::try_new()?,
         VadGate::new(),
-        SolaSeam::new(),
         effects,
         resample,
     ))
