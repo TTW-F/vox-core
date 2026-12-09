@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use vc_audio_io::{AudioEndpointInfo, EndpointFlow};
 
 use super::daemon_view::{logical_processors, process_cpu_100ns};
-use super::{Daemon, CPU_SAMPLE_INTERVAL};
+use super::{AiConfig, Daemon, CPU_SAMPLE_INTERVAL};
 use crate::pipe;
 use crate::wire::WireRunState;
 
@@ -46,6 +46,20 @@ fn parse_flag(args: &[String], flag: &str) -> Option<String> {
         .position(|arg| arg == flag)
         .and_then(|index| args.get(index + 1))
         .cloned()
+}
+
+fn ai_from_flags(args: &[String]) -> Option<AiConfig> {
+    let dir = parse_flag(args, "--meanvc2-dir")?;
+    let speaker = parse_flag(args, "--meanvc2-speaker")?;
+    let model = parse_flag(args, "--meanvc2-model").unwrap_or_else(|| "40ms".to_string());
+    Some(AiConfig {
+        dir: dir.into(),
+        speaker: speaker.into(),
+        chunk_ms: if model == "120ms" { 120 } else { 40 },
+        model,
+        max_threads: 2,
+        pin_efficiency_cores: false,
+    })
 }
 
 fn accepts_flow(actual: EndpointFlow, wanted: EndpointFlow) -> bool {
@@ -97,6 +111,7 @@ fn select_device(
 
 pub fn run(args: &[String]) -> ExitCode {
     let selftest = args.iter().any(|arg| arg == "--selftest");
+    let no_ai = args.iter().any(|arg| arg == "--no-ai");
     let input_want = parse_flag(args, "--input");
     let output_want = parse_flag(args, "--output");
     let monitor_want = parse_flag(args, "--monitor");
@@ -109,7 +124,13 @@ pub fn run(args: &[String]) -> ExitCode {
         }
     };
 
-    let daemon = Daemon::new(endpoints.clone());
+    let daemon = if no_ai {
+        Daemon::new_with_ai(endpoints.clone(), None)
+    } else if let Some(ai) = ai_from_flags(args) {
+        Daemon::new_with_ai(endpoints.clone(), Some(ai))
+    } else {
+        Daemon::new(endpoints.clone())
+    };
     daemon.load_persisted_routing();
     spawn_cpu_monitor(&daemon);
     if endpoints.is_empty() {

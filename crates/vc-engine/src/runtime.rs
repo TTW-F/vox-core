@@ -28,19 +28,89 @@ pub use ai::AiConfig;
 pub fn ai_config_from_env() -> Option<AiConfig> {
     let dir = std::path::PathBuf::from(std::env::var_os("VOX_MEANVC2_DIR")?);
     let speaker = std::path::PathBuf::from(std::env::var_os("VOX_MEANVC2_SPEAKER")?);
+    Some(ai_config(dir, speaker))
+}
+
+/// Product path: look for an installed model under `%LOCALAPPDATA%`, then for
+/// the development checkout's `bench/reports` beside the working directory.
+/// No environment variable is required for a normal launch.
+pub fn ai_config_from_standard_paths() -> Option<AiConfig> {
+    if let Some(config) = ai_config_from_env() {
+        return Some(config);
+    }
+    let mut candidates = Vec::new();
+    if let Some(local) = std::env::var_os("LOCALAPPDATA") {
+        candidates.push(
+            std::path::PathBuf::from(local)
+                .join("vox-core")
+                .join("models")
+                .join("meanvc2"),
+        );
+    }
+    if let Ok(cwd) = std::env::current_dir() {
+        for ancestor in cwd.ancestors().take(4) {
+            candidates.push(ancestor.join("bench").join("reports").join("meanvc2_onnx"));
+            candidates.push(ancestor.join("models").join("meanvc2"));
+        }
+    }
+    for dir in candidates {
+        let Some(model) = installed_model(&dir) else {
+            continue;
+        };
+        let Some(speaker) = speaker_bin(&dir) else {
+            continue;
+        };
+        return Some(ai_config(dir, speaker).with_model(model));
+    }
+    None
+}
+
+fn ai_config(dir: std::path::PathBuf, speaker: std::path::PathBuf) -> AiConfig {
     let model = std::env::var("VOX_MEANVC2_MODEL").unwrap_or_else(|_| "40ms".to_string());
-    let chunk_ms = if model == "120ms" { 120 } else { 40 };
     let threads = std::env::var("VOX_MEANVC2_THREADS")
         .ok()
         .and_then(|value| value.parse::<usize>().ok())
         .unwrap_or(2);
-    Some(AiConfig {
+    AiConfig {
         dir,
         speaker,
+        chunk_ms: if model == "120ms" { 120 } else { 40 },
         model,
-        chunk_ms,
         max_threads: threads.clamp(1, 2),
         pin_efficiency_cores: false,
+    }
+}
+
+impl AiConfig {
+    fn with_model(mut self, model: &str) -> Self {
+        self.model = model.to_string();
+        self.chunk_ms = if model == "120ms" { 120 } else { 40 };
+        self
+    }
+}
+
+fn installed_model(dir: &std::path::Path) -> Option<&'static str> {
+    if dir.join("dit_40ms_first.onnx").is_file() && dir.join("vocos_head_40ms.onnx").is_file() {
+        Some("40ms")
+    } else if dir.join("dit_120ms_first.onnx").is_file()
+        && dir.join("vocos_head_120ms.onnx").is_file()
+    {
+        Some("120ms")
+    } else {
+        None
+    }
+}
+
+fn speaker_bin(dir: &std::path::Path) -> Option<std::path::PathBuf> {
+    let direct = dir.join("speaker.f32bin");
+    if direct.is_file() {
+        return Some(direct);
+    }
+    let sibling = dir.parent()?.join("meanvc2_demo").join("speaker_bins");
+    let mut entries = std::fs::read_dir(sibling).ok()?;
+    entries.find_map(|entry| {
+        let path = entry.ok()?.path();
+        (path.extension()? == "f32bin").then_some(path)
     })
 }
 

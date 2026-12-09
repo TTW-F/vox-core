@@ -13,7 +13,7 @@ use vc_audio_io::{AudioEndpointInfo, EndpointFlow};
 use vc_protocol::dsp::DspConfig;
 
 use crate::dsp_cell::DspConfigCell;
-use crate::runtime::{ai_config_from_env, AiConfig, Runtime};
+use crate::runtime::{ai_config_from_standard_paths, AiConfig, Runtime};
 use crate::wire::{WireDspConfig, WireErr, WireEvent, WireInferenceConfig, WireOk, WireRequest};
 
 #[path = "daemon_route.rs"]
@@ -70,7 +70,10 @@ pub struct Daemon {
 
 impl Daemon {
     pub fn new(endpoints: Vec<AudioEndpointInfo>) -> Arc<Self> {
-        let ai = ai_config_from_env();
+        Self::new_with_ai(endpoints, ai_config_from_standard_paths())
+    }
+
+    pub fn new_with_ai(endpoints: Vec<AudioEndpointInfo>, ai: Option<AiConfig>) -> Arc<Self> {
         let inference = match ai.as_ref() {
             Some(config) => WireInferenceConfig {
                 model: crate::wire::WireModelKind::MeanVc2,
