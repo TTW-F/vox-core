@@ -278,6 +278,7 @@ pub fn run_ai(ctx: AiContext<'_>) {
     let mut output = [0.0f32; INFER_CHUNK_SAMPLES];
     let mut low = [0.0f32; 160];
     let mut high = [0.0f32; DSP_FRAME_SAMPLES];
+    let mut was_bypass = bypass.load(Ordering::Relaxed);
 
     while !stop.load(Ordering::Relaxed) {
         match ai_rx.pop() {
@@ -291,7 +292,20 @@ pub fn run_ai(ctx: AiContext<'_>) {
                     fault.store(true, Ordering::Relaxed);
                     return;
                 }
-                if bypass.load(Ordering::Relaxed) {
+                let bypass_now = bypass.load(Ordering::Relaxed);
+                if bypass_now != was_bypass {
+                    // One 40 ms equal-power-ish fade between the vocoder and
+                    // the dry input so toggling the master switch never clicks.
+                    for (i, sample) in output.iter_mut().enumerate() {
+                        let t = i as f32 / INFER_CHUNK_SAMPLES as f32;
+                        *sample = if bypass_now {
+                            *sample * (1.0 - t) + pending[i] * t
+                        } else {
+                            pending[i] * (1.0 - t) + *sample * t
+                        };
+                    }
+                    was_bypass = bypass_now;
+                } else if bypass_now {
                     output.copy_from_slice(&pending);
                 }
                 // MeanVC2 already overlap-adds its vocoder seam; a second SOLA
