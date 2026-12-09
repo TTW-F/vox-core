@@ -101,14 +101,7 @@ pub fn run(
         }
     };
 
-    let loopback_view = device::loopback_view(std::slice::from_ref(&render));
-    let loopback_info = match loopback_view.into_iter().next() {
-        Some(info) => info,
-        None => {
-            println!("bench-loopback could not build a loopback view");
-            return 1;
-        }
-    };
+    let loopback_info = device::loopback_view(&render);
     let mut loopback_handle = match stream::open(loopback_info) {
         Ok(handle) => handle,
         Err(error) => {

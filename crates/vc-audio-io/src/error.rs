@@ -1,13 +1,11 @@
 //! Error type shared by the audio I/O layer.
 
-use windows::core::Error as WinError;
-
 /// Failure reported by device enumeration or stream setup / control.
 #[derive(Debug, thiserror::Error)]
 pub enum AudioIoError {
-    /// A COM or WASAPI call returned an error HRESULT.
-    #[error("COM/WASAPI failure ({0})")]
-    Com(#[from] WinError),
+    /// A cpal backend call failed.
+    #[error("audio backend failure: {0}")]
+    Backend(String),
 
     /// No active endpoint matched the requested stable id.
     #[error("audio device not found: {0}")]
@@ -32,12 +30,18 @@ impl AudioIoError {
         Self::Stream(message.to_string())
     }
 
-    pub(crate) fn format(message: &str) -> Self {
-        Self::Format(message.to_string())
+    pub(crate) fn format(message: impl Into<String>) -> Self {
+        Self::Format(message.into())
     }
 
     pub(crate) fn resample(message: &str) -> Self {
         Self::Resample(message.to_string())
+    }
+}
+
+impl From<cpal::Error> for AudioIoError {
+    fn from(value: cpal::Error) -> Self {
+        Self::Backend(value.to_string())
     }
 }
 

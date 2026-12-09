@@ -1,89 +1,18 @@
-//! Per-event WASAPI capture/render servicing.
+//! Per-callback sample conversion and render-ring servicing.
+//!
+//! cpal hands the callback a dynamically typed `Data` buffer. These helpers
+//! convert it to / from mono f32 without allocating, then reuse the established
+//! resampler FIFO so a short device block never discards surplus frames.
 
-use super::{Prepared, WorkerHalf};
-use crate::resample::MonoConverter;
+use super::super::resample::MonoConverter;
 use crate::rt_loop::{self, RtCounters};
-use crate::AudioIoError;
+use cpal::{Data, Sample, SampleFormat};
 use rtrb::Consumer;
-use std::ptr::null_mut;
 
-pub(super) fn stream_tick(prepared: &mut Prepared) -> Result<(), AudioIoError> {
-    if let Some(capture) = &prepared.capture {
-        loop {
-            let packet_frames = unsafe { capture.GetNextPacketSize()? };
-            if packet_frames == 0 {
-                break;
-            }
-            let mut data: *mut u8 = null_mut();
-            let mut frames = 0u32;
-            let mut flags = 0u32;
-            unsafe { capture.GetBuffer(&mut data, &mut frames, &mut flags, None, None)? };
-
-            let samples = frames as usize * prepared.channels;
-            // SAFETY: GetBuffer owns `frames * channels` f32 samples until ReleaseBuffer.
-            let packet = unsafe { std::slice::from_raw_parts(data as *const f32, samples) };
-            let used = rt_loop::mix_to_mono(packet, prepared.channels, &mut prepared.mono_scratch);
-            prepared
-                .converter
-                .push_source(&prepared.mono_scratch[..used])?;
-            let converted = prepared.converter.pull(&mut prepared.queue_buf);
-
-            if let WorkerHalf::Capture(producer) = &mut prepared.half {
-                rt_loop::push_mono(
-                    producer,
-                    &prepared.queue_buf[..converted],
-                    prepared.counters.as_ref(),
-                );
-            }
-            unsafe { capture.ReleaseBuffer(frames)? };
-        }
-    } else if let Some(render) = &prepared.render {
-        let padding = unsafe { prepared.client.GetCurrentPadding()? };
-        // Keep a real cushion instead of filling every tick: the DSP thread
-        // produces 480-sample bursts every 10 ms while a virtual device such as
-        // Voicemeeter consumes 128-sample periods every 2.667 ms. Without this
-        // cushion the ring is drained faster than it is filled and the render
-        // path inserts periodic silence.
-        let target_frames =
-            (prepared.period_frames.saturating_mul(15) / 4).max(prepared.cushion_frames);
-        if padding as usize >= target_frames {
-            return Ok(());
-        }
-        let free = prepared.buffer_frames.saturating_sub(padding) as usize;
-        let want = free.min(target_frames - padding as usize);
-        if want == 0 {
-            return Ok(());
-        }
-
-        if let WorkerHalf::Render(consumer) = &mut prepared.half {
-            fill_render_mono(
-                &mut prepared.converter,
-                consumer,
-                &mut prepared.render_src,
-                &mut prepared.queue_buf[..want],
-                prepared.counters.as_ref(),
-            );
-        }
-
-        let out_samples = want * prepared.channels;
-        let out_ptr = unsafe { render.GetBuffer(want as u32)? };
-        // SAFETY: GetBuffer owns `want` frames of interleaved f32 output.
-        let out = unsafe { std::slice::from_raw_parts_mut(out_ptr as *mut f32, out_samples) };
-        out.fill(0.0);
-        rt_loop::expand_mono(&prepared.queue_buf[..want], prepared.channels, out);
-        unsafe { render.ReleaseBuffer(want as u32, 0)? };
-    }
-    Ok(())
-}
-
-/// Fills `out` with exactly `out.len()` mono frames from the render source.
-///
-/// Samples are consumed only as fast as this render tick needs them, and any
-/// surplus already converted by a resampler stays in its FIFO for the next
-/// tick. This is the guarantee that stops the old behaviour of pulling a full
-/// 480-sample DSP frame, writing a shorter device block, and discarding the
-/// rest.
-fn fill_render_mono(
+/// Pull at most `out.len()` mono frames from the render ring, resampling only
+/// when the source FIFO really holds a full conversion chunk. Any shortfall is
+/// zero-filled and counted as an underrun.
+pub(super) fn fill_render_mono(
     converter: &mut MonoConverter,
     consumer: &mut Consumer<f32>,
     scratch: &mut [f32],
@@ -97,15 +26,12 @@ fn fill_render_mono(
 
     if converter.is_passthrough() {
         let gathered = rt_loop::pull_mono(consumer, out);
-        if gathered == 0 {
-            counters.add_underruns(out.len() as u64);
+        if gathered < out.len() {
+            counters.add_underruns((out.len() - gathered) as u64);
         }
         return gathered;
     }
 
-    // A resampler consumes a fixed source chunk. Only pull when the ring really
-    // holds that many frames, otherwise leave the remainder in place and let
-    // this tick play silence instead of splicing zeros into the waveform.
     while converter.buffered_out() < out.len() {
         let needed = converter.source_frames_next();
         if needed == 0 || needed > scratch.len() || consumer.slots() < needed {
@@ -122,6 +48,105 @@ fn fill_render_mono(
         counters.add_underruns((out.len() - gathered) as u64);
     }
     gathered
+}
+
+/// Mix an interleaved device packet down to mono f32. Returns the number of
+/// frames written. Unsupported sample formats yield zero frames.
+pub(super) fn capture_to_mono(data: &Data, channels: usize, mono: &mut [f32]) -> usize {
+    let channels = channels.max(1);
+    let frames = (data.len() / channels).min(mono.len());
+    match data.sample_format() {
+        SampleFormat::F32 => {
+            let packet = data.as_slice::<f32>().unwrap_or(&[]);
+            rt_loop::mix_to_mono(packet, channels, mono)
+        }
+        SampleFormat::I16 => {
+            let packet = data.as_slice::<i16>().unwrap_or(&[]);
+            mono_from_i16(packet, channels, frames, mono)
+        }
+        SampleFormat::U16 => {
+            let packet = data.as_slice::<u16>().unwrap_or(&[]);
+            mono_from_u16(packet, channels, frames, mono)
+        }
+        _ => 0,
+    }
+}
+
+fn mono_from_i16(packet: &[i16], channels: usize, frames: usize, mono: &mut [f32]) -> usize {
+    for frame in 0..frames {
+        let mut sum = 0.0f32;
+        for channel in 0..channels {
+            sum += f32::from_sample(packet[frame * channels + channel]);
+        }
+        mono[frame] = sum / channels as f32;
+    }
+    frames
+}
+
+fn mono_from_u16(packet: &[u16], channels: usize, frames: usize, mono: &mut [f32]) -> usize {
+    for frame in 0..frames {
+        let mut sum = 0.0f32;
+        for channel in 0..channels {
+            sum += f32::from_sample(packet[frame * channels + channel]);
+        }
+        mono[frame] = sum / channels as f32;
+    }
+    frames
+}
+
+/// Write mono f32 frames into an interleaved device packet. Missing frames are
+/// rendered as digital silence. Returns the number of frames written.
+pub(super) fn write_output(data: &mut Data, channels: usize, mono: &[f32]) -> usize {
+    let channels = channels.max(1);
+    let frames = (data.len() / channels).min(mono.len());
+    match data.sample_format() {
+        SampleFormat::F32 => {
+            if let Some(packet) = data.as_slice_mut::<f32>() {
+                packet.fill(0.0);
+                return rt_loop::expand_mono(mono, channels, packet);
+            }
+            0
+        }
+        SampleFormat::I16 => {
+            if let Some(packet) = data.as_slice_mut::<i16>() {
+                write_i16(packet, channels, frames, mono)
+            } else {
+                0
+            }
+        }
+        SampleFormat::U16 => {
+            if let Some(packet) = data.as_slice_mut::<u16>() {
+                write_u16(packet, channels, frames, mono)
+            } else {
+                0
+            }
+        }
+        _ => 0,
+    }
+}
+
+fn write_i16(packet: &mut [i16], channels: usize, frames: usize, mono: &[f32]) -> usize {
+    let total = packet.len() / channels;
+    for frame in 0..total {
+        let value = mono.get(frame).copied().unwrap_or(0.0);
+        let sample = i16::from_sample(value);
+        for channel in 0..channels {
+            packet[frame * channels + channel] = sample;
+        }
+    }
+    frames.min(total)
+}
+
+fn write_u16(packet: &mut [u16], channels: usize, frames: usize, mono: &[f32]) -> usize {
+    let total = packet.len() / channels;
+    for frame in 0..total {
+        let value = mono.get(frame).copied().unwrap_or(0.0);
+        let sample = u16::from_sample(value);
+        for channel in 0..channels {
+            packet[frame * channels + channel] = sample;
+        }
+    }
+    frames.min(total)
 }
 
 #[cfg(test)]
@@ -182,5 +207,21 @@ mod tests {
             }
         }
         assert_eq!(counters.underruns(), 0);
+    }
+
+    #[test]
+    fn empty_render_ring_is_counted_as_underrun() {
+        let mut converter = MonoConverter::render(48_000).expect("converter");
+        let counters = RtCounters::new();
+        let (_tx, mut rx) = RingBuffer::<f32>::new(64);
+        let mut scratch = vec![0.0; converter.source_frames_next()];
+        let mut out = [0.0; 32];
+
+        assert_eq!(
+            fill_render_mono(&mut converter, &mut rx, &mut scratch, &mut out, &counters),
+            0
+        );
+        assert_eq!(counters.underruns(), 32);
+        assert!(out.iter().all(|sample| *sample == 0.0));
     }
 }

@@ -33,8 +33,8 @@
 引擎内部严格划分为 4 条单向数据流线程，**线程间唯一通信媒介为预分配无锁单生产者单消费者环形缓冲区（`rtrb::RingBuffer<f32>`）与原子状态变量**，彻底禁止跨线程 `Mutex` / `RwLock` 竞争：
 
 ```text
-[物理麦克风]
-   │  WASAPI Shared + Event-Driven (IAudioClient3 最小周期, <= 10ms)
+[音频输入源：采集 / 环回]
+   │  WASAPI Shared（cpal 10 ms 块；Loopback 走 Render 设备输入流）
    ▼
 ┌────────────────────────────────────────────────────────────────┐
 │ Thread 1: Capture Thread (MMCSS "Pro Audio")                   │
@@ -73,10 +73,10 @@
                                 │ rtrb (48kHz Mono f32)
                                 ▼
 ┌────────────────────────────────────────────────────────────────┐
-│ Thread 4: Post-DSP & Render Thread (MMCSS "Pro Audio")         │
+│ Thread 4: Post-DSP & Render Thread (cpal callback)         │
 │ - 执行后置轻特效：对讲机带通+软削波 -> 输出增益 -> Soft Limiter  │
 │ - 单声道扩展至目标虚拟声卡声道数，非 48kHz 时预分配重采样        │
-│ - 写入 WASAPI Shared Render (目标虚拟麦克风端点)                 │
+│ - 写入 cpal WASAPI Shared Render（音频输出目标 / 耳返）                 │
 │ - 队列空：输出静音并原子递增 render_underruns，绝不阻塞          │
 │ - 可选旁路：异步拷贝一份至耳返监听环形队列（独立 Render 线程）    │
 └────────────────────────────────────────────────────────────────┘
@@ -96,7 +96,7 @@
 
 | 管线阶段 | 均衡默认挡（120 ms） | 竞技极速挡（40 ms） | 口径说明 |
 | :--- | :---: | :---: | :--- |
-| 1. WASAPI Capture 周期 (`IAudioClient3`) | 12.0 ms | 12.0 ms | 理论 10.0 ms + 抖动 2.0 ms |
+| 1. cpal WASAPI Capture 周期 | 12.0 ms | 12.0 ms | 理论 10.0 ms + 抖动 2.0 ms |
 | 2. Capture -> DSP 无锁缓冲 + DeepFilterNet3 30 ms 帧（3×480 samples @48kHz） | 31.5 ms | 31.5 ms | 算法 30.0 ms + 抖动 1.5 ms |
 | 3. 48kHz->16kHz 降采样 + 凑齐 40 ms AI 分块（扣减已缓冲 10 ms） | 31.0 ms | 31.0 ms | 算法 30.0 ms + 抖动 1.0 ms |
 | 4. MeanVC 2 流式推理（265K E-Core，RTF < 0.65） | 120.0 ms | 40.0 ms | 挡位分块（DiT 单步 5.6 / 4.0 ms，含隐状态维持） |
@@ -123,8 +123,8 @@
 
 ### 4.1 强制端点与模式规范
 
-- **严禁默认使用 WASAPI Exclusive Mode**：多游戏、语音软件共存场景下，独占模式必然造成其他软件无声或打开失败。全链路锁定 **WASAPI Shared Mode + Event-Driven (`AUDCLNT_STREAMFLAGS_EVENTCALLBACK`)**。
-- **虚拟声卡无关原则**：引擎不硬编码寻找 VB-Cable。任何 `DEVICE_STATE_ACTIVE` 的 Render 端点均可作为输出目标（本机默认使用 Voicemeeter VAIO 端点验证；Wave 3 切换自研 SYSVAD）。
+- **严禁默认使用 WASAPI Exclusive Mode**：多游戏、语音软件共存场景下，独占模式必然造成其他软件无声或打开失败。全链路锁定 **WASAPI Shared Mode（事件回调由 cpal 管理）**。
+- **虚拟声卡无关原则**：引擎不硬编码寻找 VB-Cable。任何 `DEVICE_STATE_ACTIVE` 的 Render 端点均可作为输出目标（本机默认使用 Voicemeeter VAIO 端点验证；v1.0 复用现有虚拟声卡；自研 SYSVAD 已 CANCELLED_FOR_V1）。
 - **损坏设备自动过滤**：枚举阶段强制过滤非 `DEVICE_STATE_ACTIVE` 及无法读取 MixFormat 的异常实例（如本机探针发现的 ToDesk Error 实例）。
 
 ### 4.2 引擎运行状态机（Wave 2 完整生效）
@@ -150,7 +150,7 @@ D:\AAA-BianShen\
 ├── Cargo.toml                # Workspace 根配置、统一依赖版本与严苛 Lint
 ├── crates/
 │   ├── vc-protocol/          # 冻结的跨模块类型、Trait 与 Named Pipe IPC 协议（零业务逻辑）
-│   ├── vc-audio-io/          # Windows WASAPI 枚举/共享事件流/Loopback/重采样
+│   ├── vc-audio-io/          # cpal WASAPI 枚举/共享流/Loopback/重采样
 │   ├── vc-dsp/               # 480帧拼装、DeepFilterNet3（RNNoise fallback）、Pre-Roll VAD 休眠、SOLA、特效、Limiter
 │   ├── vc-inference/         # ORT 流式引擎（默认纯 CPU，可选 DirectML）、265K E-Core 亲和性
 │   └── vc-engine/            # 4 线程引擎总装、CLI 压测入口、Named Pipe 服务与热键守护
