@@ -1,0 +1,6 @@
+{
+  "identifier": "default",
+  "description": "Main window: core IPC plus the reference-audio file picker.",
+  "windows": ["main"],
+  "permissions": ["core:default", "dialog:allow-open"]
+}

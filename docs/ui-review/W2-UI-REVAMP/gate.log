@@ -1,0 +1,249 @@
+vox-core mechanical gate
+root : D:\AAA-BianShen
+time : 2026-12-09 15:37:27 +08:00
+shell: PowerShell 5.1.26100.9818
+
+=== Check 1/7: Governance documents present and non-trivial (> 50 bytes) ===
+  [PASS] AGENTS.md (4702 bytes)
+  [PASS] MASTER_TASK_BOARD.md (11741 bytes)
+  [PASS] README.md (1603 bytes)
+  [PASS] docs/ENV_BASELINE.md (6993 bytes)
+  [PASS] docs/PRD.md (5563 bytes)
+  [PASS] docs/ARCHITECTURE.md (12459 bytes)
+  [PASS] docs/CONTRACTS.md (9897 bytes)
+  [PASS] docs/INVARIANTS.md (4897 bytes)
+  [PASS] docs/ADR.md (16569 bytes)
+  [PASS] docs/GATES.md (8705 bytes)
+  [PASS] docs/UI_DESIGN.md (12099 bytes)
+
+=== Check 2/7: Source file line ceiling (max 450 lines per file) ===
+  [PASS] all 104 source file(s) are <= 450 lines
+
+=== Check 3/7: Runtime boundary: no .py under crates/ or apps/ ===
+  [PASS] no .py file under crates/ or apps/
+
+=== Check 4/7: Real-time hot path static scan (// @rt-hot-path) ===
+  [PASS] clean hot path: D:\AAA-BianShen\crates\vc-audio-io\src\rt_guard.rs (scanned lines 1-54)
+  [PASS] clean hot path: D:\AAA-BianShen\crates\vc-audio-io\src\rt_loop.rs (scanned lines 1-124)
+  [PASS] clean hot path: D:\AAA-BianShen\crates\vc-dsp\src\effects.rs (scanned lines 1-128)
+  [PASS] clean hot path: D:\AAA-BianShen\crates\vc-dsp\src\framer.rs (scanned lines 1-65)
+  [PASS] clean hot path: D:\AAA-BianShen\crates\vc-dsp\src\pipeline.rs (scanned lines 1-103)
+  [PASS] clean hot path: D:\AAA-BianShen\crates\vc-dsp\src\rt_guard.rs (scanned lines 1-50)
+  [PASS] clean hot path: D:\AAA-BianShen\crates\vc-dsp\src\sola.rs (scanned lines 1-52)
+  [PASS] clean hot path: D:\AAA-BianShen\crates\vc-dsp\src\vad_gate.rs (scanned lines 1-207)
+  [PASS] clean hot path: D:\AAA-BianShen\crates\vc-engine\src\pipeline.rs (scanned lines 1-315)
+
+=== Check 5/7: Rust formatting and strict clippy ===
+  [INFO] cargo fmt --all -- --check
+  [PASS] cargo fmt --all -- --check clean
+  [INFO] cargo clippy --workspace --all-targets -- -D warnings
+  | warning: unused workspace dependency `serde`
+  |   --> Cargo.toml:24:1
+  |    |
+  | 24 | serde = { version = "1.0.229", features = ["derive"] }
+  |    | ^^^^^
+  |    |
+  |    = note: `cargo::unused_workspace_dependencies` is set to `warn` by default
+  | help: consider removing the workspace dependency `serde`
+  | warning: unused workspace dependency `serde_json`
+  |   --> Cargo.toml:25:1
+  |    |
+  | 25 | serde_json = "1.0.145"
+  |    | ^^^^^^^^^^
+  |    |
+  | help: consider removing the workspace dependency `serde_json`
+  | warning: workspace (manifest) generated 2 warnings
+  |     Checking string-interner v0.14.0
+  |    Compiling ort-sys v2.0.0-rc.15
+  |     Checking ndarray v0.17.2
+  |     Checking vc-audio-io v0.1.0 (D:\AAA-BianShen\crates\vc-audio-io)
+  |     Checking tract-data v0.19.16
+  |     Checking tract-linalg v0.19.16
+  |     Checking tract-core v0.19.16
+  |     Checking ort v2.0.0-rc.15
+  |     Checking vc-inference v0.1.0 (D:\AAA-BianShen\crates\vc-inference)
+  |     Checking tract-nnef v0.19.16
+  |     Checking tract-hir v0.19.16
+  |     Checking tract-pulse-opl v0.19.16
+  |     Checking tract-onnx-opl v0.19.16
+  |     Checking tract-pulse v0.19.16
+  |     Checking tract-onnx v0.19.16
+  |     Checking deep_filter v0.5.6 (https://github.com/Rikorose/DeepFilterNet?tag=v0.5.6#978576aa)
+  |     Checking vc-dsp v0.1.0 (D:\AAA-BianShen\crates\vc-dsp)
+  |     Checking vc-engine v0.1.0 (D:\AAA-BianShen\crates\vc-engine)
+  |     Finished `dev` profile [unoptimized + debuginfo] target(s) in 8.31s
+  [PASS] cargo clippy --workspace --all-targets -- -D warnings clean
+
+=== Check 6/7: Workspace tests ===
+  [INFO] cargo test --workspace
+  | warning: unused workspace dependency `serde`
+  |   --> Cargo.toml:24:1
+  |    |
+  | 24 | serde = { version = "1.0.229", features = ["derive"] }
+  |    | ^^^^^
+  |    |
+  |    = note: `cargo::unused_workspace_dependencies` is set to `warn` by default
+  | help: consider removing the workspace dependency `serde`
+  | warning: unused workspace dependency `serde_json`
+  |   --> Cargo.toml:25:1
+  |    |
+  | 25 | serde_json = "1.0.145"
+  |    | ^^^^^^^^^^
+  |    |
+  | help: consider removing the workspace dependency `serde_json`
+  | warning: workspace (manifest) generated 2 warnings
+  |    Compiling string-interner v0.14.0
+  |    Compiling http v1.6.0
+  |    Compiling ndarray v0.17.2
+  |    Compiling vc-audio-io v0.1.0 (D:\AAA-BianShen\crates\vc-audio-io)
+  |    Compiling tract-data v0.19.16
+  |    Compiling ureq-proto v0.7.2
+  |    Compiling ureq v3.6.0
+  |    Compiling tract-linalg v0.19.16
+  |    Compiling tract-core v0.19.16
+  |    Compiling ort-sys v2.0.0-rc.15
+  |    Compiling ort v2.0.0-rc.15
+  |    Compiling vc-inference v0.1.0 (D:\AAA-BianShen\crates\vc-inference)
+  |    Compiling tract-nnef v0.19.16
+  |    Compiling tract-hir v0.19.16
+  |    Compiling tract-pulse-opl v0.19.16
+  |    Compiling tract-onnx-opl v0.19.16
+  |    Compiling tract-pulse v0.19.16
+  |    Compiling tract-onnx v0.19.16
+  |    Compiling deep_filter v0.5.6 (https://github.com/Rikorose/DeepFilterNet?tag=v0.5.6#978576aa)
+  |    Compiling vc-dsp v0.1.0 (D:\AAA-BianShen\crates\vc-dsp)
+  |    Compiling vc-engine v0.1.0 (D:\AAA-BianShen\crates\vc-engine)
+  |     Finished `test` profile [unoptimized + debuginfo] target(s) in 22.11s
+  |      Running unittests src\lib.rs (target\debug\build\vc-audio-io/f5cc1fac3ddd6fbf\out\vc_audio_io-f5cc1fac3ddd6fbf.exe)
+  | 
+  | running 16 tests
+  | test stream::stream_tests::smoke_enumerate_and_open_streams ... ignored, opens real WASAPI endpoints; run with --ignored --nocapture
+  | test device::tests::find_by_id_matches_stable_id_only ... ok
+  | test device::tests::loopback_view_marks_flow_without_changing_format ... ok
+  | test device::tests::substring_match_is_case_insensitive ... ok
+  | test resample::tests::internal_rate_uses_zero_cost_passthrough ... ok
+  | test resample::tests::non_internal_rate_resampler_is_preallocated ... ok
+  | test resample::tests::zero_rate_is_treated_as_passthrough ... ok
+  | test rt_guard::tests::cursor_respects_capacity ... ok
+  | test rt_loop::tests::counters_accumulate_across_calls ... ok
+  | test rt_loop::tests::expand_duplicates_mono_across_channels ... ok
+  | test rt_loop::tests::mix_mono_is_identity_and_respects_scratch_length ... ok
+  | test rt_loop::tests::mix_stereo_to_mono_averages_channels ... ok
+  | test rt_loop::tests::pull_empty_consumer_returns_zero ... ok
+  | test rt_loop::tests::push_full_queue_counts_overruns_without_blocking ... ok
+  | test stream::stream_tests::passthrough_converter_is_used_for_internal_rate ... ok
+  | test resample::tests::render_converter_runs_internal_to_device_rate ... ok
+  | 
+  | test result: ok. 15 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.00s
+  | 
+  |      Running unittests src\lib.rs (target\debug\build\vc-dsp/416530afe94064a1\out\vc_dsp-416530afe94064a1.exe)
+  | 
+  | running 27 tests
+  | test denoise::tests::off_backend_is_bit_exact_pass_through ... ok
+  | test denoise::tests::scale_mapping_clamps_boundaries ... ok
+  | test denoise::tests::scale_roundtrip_is_lossless_to_i16_quantization ... ok
+  | test effects::tests::db_gain_mapping ... ok
+  | test effects::tests::limiter_clamps_to_ceiling ... ok
+  | test effects::tests::walkie_band_runs_without_panic_and_state_is_stable ... ok
+  | test framer::tests::short_input_keeps_remainder ... ok
+  | test framer::tests::arbitrary_chunk_sizes_reconstruct_frames ... ok
+  | test rt_guard::tests::ramp_reaches_target_without_overshoot ... ok
+  | test rt_guard::tests::zero_frame_retarget_jumps_immediately ... ok
+  | test effects::tests::unity_gain_preserves_level_below_knee ... ok
+  | test sola::tests::history_tracks_processed_tail ... ok
+  | test vad_gate::tests::early_onset_preroll_returns_only_buffered_samples ... ok
+  | test vad_gate::tests::disabled_gate_never_sleeps ... ok
+  | test vad_gate::tests::silence_after_sleep_takes_hangover_then_sleeps ... ok
+  | test sola::tests::seam_smooths_a_full_amplitude_jump ... ok
+  | test vad_gate::tests::onset_replays_preroll_without_the_onset_frame ... ok
+  | test sola::tests::first_frame_passes_through ... ok
+  | test vad_gate::tests::silent_period_enters_sleeping_silence ... ok
+  | test resample::tests::silence_roundtrips_to_near_zero ... ok
+  | test resample::tests::roundtrip_preserves_frame_length ... ok
+  | test denoise::tests::rnnoise_fallback_runs_one_frame ... ok
+  | test denoise::tests::denoiser_runs_one_frame_and_returns_probability ... ok
+  | test pipeline::tests::silent_input_sleeps_after_hangover ... ok
+  | test dfn3::tests::official_model_initializes_and_processes_one_frame ... ok
+  | test pipeline::tests::pipeline_processes_frames_and_reports_telemetry ... ok
+  | test pipeline::tests::ten_second_offline_benchmark_reports_latency_and_rtf ... ok
+  | 
+  | test result: ok. 27 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.62s
+  | 
+  |      Running unittests src\main.rs (target\debug\build\vc-engine/36cc6f8502b5de22\out\vc_engine-36cc6f8502b5de22.exe)
+  | 
+  | running 7 tests
+  | test bench_infer::tests::percentile_handles_empty_and_single ... ok
+  | test bench_loopback::tests::percentile_handles_nearest_rank ... ok
+  | test pipeline::tests::sola_first_chunk_passes_through ... ok
+  | test pipeline::tests::sola_crossfades_seam_and_keeps_history ... ok
+  | test bench_dsp::tests::percentile_uses_nearest_rank ... ok
+  | test bench_loopback::tests::speech_probe_is_voiced_and_spans_three_frames ... ok
+  | test pipeline::tests::bypass_pre_dsp_forwards_a_pulse_to_post ... ok
+  | 
+  | test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.40s
+  | 
+  |      Running unittests src\lib.rs (target\debug\build\vc-inference/3b119aff850ff603\out\vc_inference-3b119aff850ff603.exe)
+  | 
+  | running 8 tests
+  | test affinity::tests::bit_extraction_matches_mask ... ok
+  | test onnx_engine::tests::bypass_is_used_for_zero_cost_path ... ok
+  | test bypass::tests::bypass_copies_chunk_verbatim_and_ignores_embedding ... ok
+  | test tests::backend_stems_are_stable ... ok
+  | test tests::converter_trait_is_object_safe ... ok
+  | test affinity::tests::pin_reports_auditable_diagnostics ... ok
+  | test tests::slot_codes_are_stable ... ok
+  | test onnx_engine::tests::onnx_streaming_runs_200_chunks_and_ten_hot_swaps ... ok
+  | 
+  | test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+  | 
+  |      Running unittests src\lib.rs (target\debug\build\vc-protocol/eadc2435e2634205\out\vc_protocol-eadc2435e2634205.exe)
+  | 
+  | running 13 tests
+  | test audio::tests::endpoint_info_carries_native_format ... ok
+  | test audio::tests::ring_buffer_capacities_match_contract ... ok
+  | test audio::tests::preroll_and_sola_constants_match_contract ... ok
+  | test audio::tests::stream_metrics_defaults_to_zero_counters ... ok
+  | test dsp::tests::default_config_enables_denoise_and_vad ... ok
+  | test inference::tests::converter_trait_is_object_safe ... ok
+  | test inference::tests::default_config_is_cpu_only_and_cheap ... ok
+  | test inference::tests::gpu_preferred_is_opt_in_and_auto_igpu_is_alias ... ok
+  | test tests::bootstrap_reports_revision_one ... ok
+  | test inference::tests::metrics_report_rtf ... ok
+  | test audio::tests::frame_constants_match_time_budget ... ok
+  | test dsp::tests::telemetry_carries_vad_state ... ok
+  | test tests::command_codes_are_stable ... ok
+  | 
+  | test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+  | 
+  |    Doc-tests vc_audio_io
+  | 
+  | running 0 tests
+  | 
+  | test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+  | 
+  |    Doc-tests vc_dsp
+  | 
+  | running 0 tests
+  | 
+  | test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+  | 
+  |    Doc-tests vc_inference
+  | 
+  | running 0 tests
+  | 
+  | test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+  | 
+  |    Doc-tests vc_protocol
+  | 
+  | running 0 tests
+  | 
+  | test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+  | 
+  [PASS] cargo test --workspace clean
+
+=== Check 7/7: Wave 2 desktop UI primitives, banned libraries, and interaction forms ===
+  [PASS] no banned frontend library declared
+  [PASS] all required Radix primitives declared
+  [PASS] no banned UI pattern in 56 source file(s)
+
+GATE PASSED: 7/7 checks green; 28 assertion(s) passed.

@@ -1,0 +1,4 @@
+# The standalone Tauri crate builds inside src-tauri; the repository root
+# .gitignore only anchors /target at the workspace root.
+/src-tauri/target
+/src-tauri/gen
