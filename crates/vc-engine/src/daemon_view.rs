@@ -14,9 +14,8 @@ use windows::Win32::System::Threading::{
 
 use super::{lock, Daemon, STATE_FAULTED, STATE_RECOVERING, STATE_RUNNING, STATE_STARTING};
 use crate::wire::{
-    WireBackend, WireCounters, WireDspConfig, WireEndpoint, WireFlow, WireHotkey,
-    WireInferenceConfig, WireIsolation, WireMetrics, WireModelKind, WireRouting, WireRunState,
-    WireSnapshot, WireVoice,
+    WireCounters, WireDspConfig, WireEndpoint, WireFlow, WireHotkey, WireIsolation, WireMetrics,
+    WireRouting, WireRunState, WireSnapshot, WireVoice,
 };
 
 pub(super) fn state_name(state: u8) -> WireRunState {
@@ -139,13 +138,7 @@ impl Daemon {
                 monitor_id,
             },
             dsp: wire_dsp(self.dsp.load()),
-            inference: WireInferenceConfig {
-                model: WireModelKind::Bypass,
-                backend: WireBackend::CpuOnly,
-                max_threads: 1,
-                pin_efficiency_cores: false,
-                chunk_ms: 40,
-            },
+            inference: *lock(&self.inference),
             voices: Vec::<WireVoice>::new(),
             active_voice_id: None,
             hotkeys: Vec::<WireHotkey>::new(),
@@ -169,6 +162,28 @@ impl Daemon {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn inference_preference_survives_snapshot() {
+        use crate::daemon::Daemon;
+        use crate::wire::{WireBackend, WireInferenceConfig, WireModelKind, WireRequest};
+
+        let daemon = Daemon::new(Vec::new());
+        let config = WireInferenceConfig {
+            model: WireModelKind::Bypass,
+            backend: WireBackend::GpuPreferred,
+            max_threads: 2,
+            pin_efficiency_cores: false,
+            chunk_ms: 120,
+        };
+        assert!(daemon
+            .handle(WireRequest::UpdateInferenceConfig { config })
+            .is_ok());
+        assert_eq!(
+            daemon.snapshot().inference.backend,
+            WireBackend::GpuPreferred
+        );
+    }
 
     #[test]
     fn state_names_cover_every_value() {

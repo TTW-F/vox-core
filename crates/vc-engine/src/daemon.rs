@@ -14,7 +14,7 @@ use vc_protocol::dsp::DspConfig;
 
 use crate::dsp_cell::DspConfigCell;
 use crate::runtime::Runtime;
-use crate::wire::{WireDspConfig, WireErr, WireEvent, WireOk, WireRequest};
+use crate::wire::{WireDspConfig, WireErr, WireEvent, WireInferenceConfig, WireOk, WireRequest};
 
 #[path = "daemon_run.rs"]
 mod daemon_run;
@@ -52,6 +52,7 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 pub struct Daemon {
     endpoints: Mutex<Vec<AudioEndpointInfo>>,
     dsp: Arc<DspConfigCell>,
+    inference: Mutex<WireInferenceConfig>,
     bypass: Arc<AtomicBool>,
     runtime: Mutex<Option<Runtime>>,
     routing: Mutex<Routing>,
@@ -68,6 +69,13 @@ impl Daemon {
         Arc::new(Self {
             endpoints: Mutex::new(endpoints),
             dsp: Arc::new(DspConfigCell::new(DspConfig::default())),
+            inference: Mutex::new(WireInferenceConfig {
+                model: crate::wire::WireModelKind::Bypass,
+                backend: crate::wire::WireBackend::CpuOnly,
+                max_threads: 1,
+                pin_efficiency_cores: false,
+                chunk_ms: 40,
+            }),
             bypass: Arc::new(AtomicBool::new(false)),
             runtime: Mutex::new(None),
             routing: Mutex::new(Routing {
@@ -309,6 +317,10 @@ impl Daemon {
                         "当前构建没有加载 MeanVC 2/LLVC 权重，只支持纯 DSP 模式",
                     ));
                 }
+                // Persist the preference so the consumer UI does not snap back
+                // to CpuOnly on the next snapshot. Actual DirectML execution
+                // starts only when an inference model is wired in W2-A.
+                *lock(&self.inference) = config;
                 Ok(WireOk::new(self.snapshot()))
             }
             WireRequest::SelectVoice { voice_id } => Err(WireErr::new(
