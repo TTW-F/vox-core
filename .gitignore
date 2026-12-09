@@ -35,3 +35,7 @@ research/**/*.raw
 
 # Legacy scratch prototype
 prototype.html
+
+# Model payloads outside the weights tree
+*.pt
+*.safetensors

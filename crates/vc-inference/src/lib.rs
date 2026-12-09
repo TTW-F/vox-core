@@ -17,11 +17,20 @@
 pub mod affinity;
 pub mod bypass;
 pub mod error;
+pub mod fbank;
+pub mod istft;
+mod meanvc2_asr;
+mod meanvc2_contract;
+pub mod meanvc2_engine;
+mod meanvc2_support;
 pub mod onnx_engine;
 
 pub use affinity::AffinityDiagnostics;
 pub use bypass::BypassConverter;
 pub use error::InferenceError;
+pub use fbank::Fbank;
+pub use istft::Istft;
+pub use meanvc2_engine::{MeanVc2OnnxConverter, MeanVc2Options, MeanVc2Paths};
 pub use onnx_engine::{ConverterOptions, InferenceStats, OnnxStreamingConverter};
 pub use vc_protocol::audio::{INFER_CHUNK_SAMPLES, INFER_SAMPLE_RATE};
 pub use vc_protocol::inference::VoiceConverter;

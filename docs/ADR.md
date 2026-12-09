@@ -125,3 +125,15 @@
   - DirectML 的算子覆盖与性能因厂商驱动而异；必须在启动时探测并回退，能力位与遥测需如实上报「请求挡位 / 实际生效挡位」。
   - 前端获得硬件加速后开窗质感提升；退托盘销毁机制成为后台零显存的唯一保障，任何延后销毁都视为违反 `INVARIANTS.md §5`。
 - **取代关系**：本条取代 ADR-001 中「WebView2 禁用 GPU 加速」、ADR-007 中以纯 CPU 软件渲染为前提的 GPU 论证及 `backdrop-blur` 禁令；ADR-007 的 Radix 强制、重型库禁令、30Hz 遥测约束与纯浅色视觉体系继续有效。ADR-004 的「MeanVC 2 默认 CPU」不变，DirectML 仅为可选加速路径。
+## ADR-008：40ms 竞技默认挡 + 120ms 省电挡；Vocos 只导神经网络骨架，ISTFT 在 Rust 侧纯数学实现；WavLM 永不进入常驻引擎
+
+> 历史记录：本条的「40ms 默认挡」已被 W2-ALPHA-SHIP 修订为「120ms 均衡默认、40ms 极速可选」；保留原文以追溯 W1-D 决策。
+
+- **背景**：W1-D 实测 MeanVC 2 的 120ms 挡 RTF 更漂亮，但 120ms 仅攒语音帧的固有窗口就占满 120ms，叠加计算与音频缓冲后端到端必然突破 140ms 竞技红线；同时 1.3GB WavLM 音色提取权重若进入 `vc-engine` 常驻进程，会直接击穿 PERF-05 的 300MB 内存上限；Vocos 的 `aten::complex` / `aten::istft` 无法直接导出 ONNX，硬导只会空耗工时。
+- **决策**：
+  1. 40ms 为**竞技低延迟默认挡**，120ms 仅作为 Wave 2 设置页的“高音质/省电”可选挡，不得替代默认挡。
+  2. Vocos 导出在 ISTFT 前切开：`vocos_head_*.onnx` 只输出实数 `real/imag` 频谱，最后一步 ISTFT + Hann 窗 overlap-add 由 `vc-inference::Istft` 用 `realfft` 在 Rust 侧纯数学完成，全程零 Python、零复数算子。
+  3. 1.3GB `wavlm_large_finetune.pth` 严格剥离出实时引擎：内置音色离线预提取为几 KB `speaker.f32bin`；用户克隆时按需拉起一次性提取进程，产出后立即退出，`vc-engine` 任何路径都不得加载该权重。
+  4. DiT 的 4 个 KV-Cache 阶段图按需懒加载，同一时刻只驻留一个阶段 session；首包图完成首步后立即释放，以守住 300MB 常驻内存红线。
+- **后果**：40ms 纯 Rust+ONNX 管线在 2 颗 E-Core 上 RTF 约 0.24（稳态）、常驻内存约 220MB、显存 0MB；120ms 仅作可选高音质挡。代价是 40ms 首包需累计 160ms 分析窗，端到端延迟验收必须按“稳态 + AI 队列”口径单独测量。
+- **门禁落点**：`git ls-files` 零 `.pt/.pth/.onnx/.wav`；`scripts/gate.ps1` 7/7。
