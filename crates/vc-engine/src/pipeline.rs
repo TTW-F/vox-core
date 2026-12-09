@@ -4,10 +4,10 @@
 //! Thread 1 (WASAPI capture worker, owned by `vc-audio-io`) feeds
 //! [`run_pre_dsp`]; thread 2 assembles 10 ms frames, runs RNNoise/VAD/pre-roll,
 //! downsamples to 16 kHz and feeds [`run_ai`]; thread 3 runs the ONNX converter
-//! and 160-point SOLA; thread 4 ([`run_post`]) applies the output limiter and
-//! fills the WASAPI render ring. Threads communicate only through `rtrb`
-//! SPSC rings and relaxed atomics. No heap allocation, locks, formatting or
-//! printing happens in this file before the test module.
+//! and upsamples it back to 48 kHz; thread 4 ([`run_post`]) applies the output
+//! limiter and fills the WASAPI render ring. Threads communicate only through
+//! `rtrb` SPSC rings and relaxed atomics. No heap allocation, locks, formatting
+//! or printing happens in this file before the test module.
 
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
@@ -15,20 +15,24 @@ use rtrb::{Consumer, Producer};
 use vc_audio_io::RtCounters;
 use vc_dsp::{
     DspConfig, DspPipeline, FrameAssembler, RateConverter, DSP_FRAME_SAMPLES, INFER_CHUNK_SAMPLES,
-    PREROLL_FRAMES_48K, SOLA_MAX_LAG_SAMPLES_16K, SOLA_OVERLAP_SAMPLES_16K,
+    PREROLL_FRAMES_48K,
 };
+#[cfg(test)]
+use vc_dsp::{SOLA_MAX_LAG_SAMPLES_16K, SOLA_OVERLAP_SAMPLES_16K};
 use vc_protocol::dsp::VadState;
 use vc_protocol::inference::VoiceConverter;
 
-/// 160-sample (10 ms @ 16 kHz) overlap smoother with 64-lag correlation search.
-///
-/// The first chunk passes through untouched; later chunks cross-fade their
-/// detected seam against the previous chunk's tail. All state is stack arrays.
+/// 160-sample (10 ms @ 16 kHz) overlap smoother, retained for the offline
+/// regression tests. The shipped MeanVC2 path must not run a second SOLA pass:
+/// its vocoder already overlap-adds each chunk, and windowing the same seam
+/// twice audibly warbles the voice.
+#[cfg(test)]
 pub struct Sola16k {
     history: [f32; SOLA_OVERLAP_SAMPLES_16K],
     primed: bool,
 }
 
+#[cfg(test)]
 impl Sola16k {
     /// Empty smoother; the first chunk passes through untouched.
     pub const fn new() -> Self {
@@ -72,6 +76,7 @@ impl Sola16k {
     }
 }
 
+#[cfg(test)]
 impl Default for Sola16k {
     fn default() -> Self {
         Self::new()
@@ -243,8 +248,6 @@ pub struct AiContext<'a> {
     pub converter: &'a mut dyn VoiceConverter,
     /// 16 kHz -> 48 kHz resampler.
     pub resampler: &'a mut RateConverter,
-    /// 160-point seam smoother.
-    pub sola: &'a mut Sola16k,
     /// Cross-thread stop flag.
     pub stop: &'a AtomicBool,
     /// Latched fault flag.
@@ -253,20 +256,22 @@ pub struct AiContext<'a> {
     pub counters: &'a RtCounters,
     /// Count of completed inference chunks.
     pub infer_chunks: &'a AtomicU32,
+    /// Runtime bypass flag sampled per chunk.
+    pub bypass: &'a AtomicBool,
 }
 
-/// Thread 3: 16 kHz AI ring -> converter -> SOLA -> upsample -> post ring.
+/// Thread 3: 16 kHz AI ring -> converter -> 48 kHz post ring.
 pub fn run_ai(ctx: AiContext<'_>) {
     let AiContext {
         ai_rx,
         post_tx,
         converter,
         resampler,
-        sola,
         stop,
         fault,
         counters,
         infer_chunks,
+        bypass,
     } = ctx;
     let mut pending = [0.0f32; INFER_CHUNK_SAMPLES];
     let mut fill = 0usize;
@@ -286,7 +291,11 @@ pub fn run_ai(ctx: AiContext<'_>) {
                     fault.store(true, Ordering::Relaxed);
                     return;
                 }
-                let _ = sola.process(&mut output);
+                if bypass.load(Ordering::Relaxed) {
+                    output.copy_from_slice(&pending);
+                }
+                // MeanVC2 already overlap-adds its vocoder seam; a second SOLA
+                // pass would window the same 10 ms twice and warble the voice.
                 infer_chunks.fetch_add(1, Ordering::Relaxed);
                 for block in 0..(INFER_CHUNK_SAMPLES / 160) {
                     low.copy_from_slice(&output[block * 160..(block + 1) * 160]);

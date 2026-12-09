@@ -11,11 +11,12 @@ use rtrb::{Consumer, Producer, RingBuffer};
 use vc_audio_io::RtCounters;
 use vc_dsp::{DspPipeline, FrameAssembler, RateConverter, DSP_FRAME_SAMPLES};
 use vc_inference::{MeanVc2OnnxConverter, MeanVc2Options, MeanVc2Paths, VoiceConverter};
+use vc_protocol::audio::PREROLL_FRAMES_48K;
 use vc_protocol::audio::{RB_DSP_TO_INFER_SAMPLES, RB_INFER_TO_OUT_SAMPLES};
 use vc_protocol::dsp::VadState;
 
-use super::Telemetry;
-use crate::pipeline::{run_ai, AiContext, Sola16k};
+use super::{Telemetry, VAD_SILENCE};
+use crate::pipeline::{run_ai, AiContext};
 
 #[derive(Clone)]
 pub struct AiConfig {
@@ -38,10 +39,11 @@ pub(super) fn start(
     render_tx: Producer<f32>,
     monitor_tx: Option<Producer<f32>>,
     mut pipeline: DspPipeline,
-    cfg: vc_protocol::dsp::DspConfig,
+    dsp: Arc<super::DspConfigCell>,
     telemetry: Arc<Telemetry>,
     stop: Arc<AtomicBool>,
     converter: Box<dyn VoiceConverter>,
+    bypass: Arc<AtomicBool>,
 ) -> Result<AiSession, String> {
     let counters = Arc::new(RtCounters::new());
     let fault = Arc::new(AtomicBool::new(false));
@@ -61,7 +63,7 @@ pub(super) fn start(
                 &mut capture_rx,
                 ai_tx,
                 &mut pipeline,
-                &cfg,
+                &dsp,
                 &pre_telemetry,
                 &pre_stop,
                 &pre_fault,
@@ -73,6 +75,8 @@ pub(super) fn start(
     let ai_stop = stop.clone();
     let ai_fault = fault.clone();
     let ai_counters = counters.clone();
+    let post_bypass = Arc::clone(&bypass);
+    let ai_bypass = bypass;
     let ai_thread = thread::Builder::new()
         .name("vox-engine-ai".to_string())
         .spawn(move || {
@@ -84,7 +88,6 @@ pub(super) fn start(
                     return;
                 }
             };
-            let mut sola = Sola16k::new();
             let mut ai_rx = ai_rx;
             let mut post_tx = post_tx;
             run_ai(AiContext {
@@ -92,11 +95,11 @@ pub(super) fn start(
                 post_tx: &mut post_tx,
                 converter: converter.as_mut(),
                 resampler: &mut resampler,
-                sola: &mut sola,
                 stop: &ai_stop,
                 fault: &ai_fault,
                 counters: &ai_counters,
                 infer_chunks: &ai_chunks,
+                bypass: &ai_bypass,
             });
         })
         .map_err(|error| format!("启动 AI 推理线程失败：{error}"))?;
@@ -114,6 +117,7 @@ pub(super) fn start(
                 monitor_tx.as_mut(),
                 &post_telemetry,
                 &post_stop,
+                &post_bypass,
                 &post_counters,
             );
         })
@@ -169,7 +173,7 @@ fn pre_loop(
     capture: &mut Consumer<f32>,
     mut ai_tx: Producer<f32>,
     pipeline: &mut DspPipeline,
-    cfg: &vc_protocol::dsp::DspConfig,
+    dsp: &super::DspConfigCell,
     telemetry: &Telemetry,
     stop: &AtomicBool,
     fault: &AtomicBool,
@@ -181,6 +185,8 @@ fn pre_loop(
     let mut low = [0.0f32; 160];
     let mut chunk = [0.0f32; 640];
     let mut chunk_fill = 0usize;
+    let mut preroll = [0.0f32; PREROLL_FRAMES_48K * DSP_FRAME_SAMPLES];
+    let mut was_sleeping = true;
 
     while !stop.load(Ordering::Relaxed) {
         let mut progressed = false;
@@ -191,7 +197,8 @@ fn pre_loop(
             }
             while assembler.take_frame(&mut frame) {
                 let raw_rms = rms(&frame);
-                let frame_telemetry = pipeline.process_frame(&frame, &mut out, cfg);
+                let cfg = dsp.load();
+                let frame_telemetry = pipeline.process_frame(&frame, &mut out, &cfg);
                 telemetry
                     .input_rms_bits
                     .store(raw_rms.to_bits(), Ordering::Relaxed);
@@ -203,10 +210,39 @@ fn pre_loop(
                     .store(frame_telemetry.ai_sleeping, Ordering::Relaxed);
                 telemetry.frames.fetch_add(1, Ordering::Relaxed);
 
+                if frame_telemetry.ai_sleeping {
+                    // Do not feed room noise or zero padding to the vocoder:
+                    // it turns either into breathy "non-mic" artefacts. The
+                    // render side is muted by the post-loop VAD gate instead.
+                    // Skip the resampler too: replaying pre-roll later must
+                    // continue from the last speech frame, not from "now".
+                    chunk_fill = 0;
+                    was_sleeping = true;
+                    continue;
+                }
+
                 if !downsample(pipeline, &out, &mut low) {
                     fault.store(true, Ordering::Relaxed);
                     return;
                 }
+
+                if was_sleeping {
+                    let len = pipeline.drain_preroll(&mut preroll);
+                    for block in 0..(len / DSP_FRAME_SAMPLES) {
+                        let src =
+                            &preroll[block * DSP_FRAME_SAMPLES..(block + 1) * DSP_FRAME_SAMPLES];
+                        let mut pre_frame = [0.0f32; DSP_FRAME_SAMPLES];
+                        pre_frame.copy_from_slice(src);
+                        let mut pre_low = [0.0f32; 160];
+                        if !downsample(pipeline, &pre_frame, &mut pre_low) {
+                            fault.store(true, Ordering::Relaxed);
+                            return;
+                        }
+                        push_samples(&mut ai_tx, &pre_low, counters);
+                    }
+                    was_sleeping = false;
+                }
+
                 chunk[chunk_fill..chunk_fill + 160].copy_from_slice(&low);
                 chunk_fill += 160;
                 if chunk_fill == chunk.len() {
@@ -227,15 +263,36 @@ fn post_loop(
     monitor_tx: Option<&mut Producer<f32>>,
     telemetry: &Telemetry,
     stop: &AtomicBool,
+    bypass: &AtomicBool,
     counters: &RtCounters,
 ) {
     let mut monitor_tx = monitor_tx;
     let mut sum = 0.0f64;
     let mut count = 0usize;
+    let mut gate = 1.0_f32;
+    let mut gate_target = 1.0_f32;
+    let mut gate_tick = 0usize;
     while !stop.load(Ordering::Relaxed) {
         match post_rx.pop() {
             Ok(sample) => {
-                let limited = sample.clamp(-0.98, 0.98);
+                gate_tick += 1;
+                if gate_tick >= 480 {
+                    gate_tick = 0;
+                    gate_target = if bypass.load(Ordering::Relaxed)
+                        || telemetry.vad_state.load(Ordering::Relaxed) != VAD_SILENCE
+                    {
+                        1.0
+                    } else {
+                        0.0
+                    };
+                }
+                let coeff = if gate_target > gate {
+                    1.0 / 240.0
+                } else {
+                    1.0 / 480.0
+                };
+                gate += (gate_target - gate) * coeff;
+                let limited = soft_limit(sample) * gate;
                 if render_tx.push(limited).is_err() {
                     counters.add_overruns(1);
                 }
@@ -276,6 +333,16 @@ fn push_samples(producer: &mut Producer<f32>, samples: &[f32], counters: &RtCoun
     if dropped > 0 {
         counters.add_overruns(dropped);
     }
+}
+
+fn soft_limit(sample: f32) -> f32 {
+    let magnitude = sample.abs();
+    if magnitude <= 0.9 {
+        return sample;
+    }
+    let over = (magnitude - 0.9) / 0.08;
+    let shaped = 0.9 + 0.08 * (1.0 - (-over).exp());
+    sample.signum() * shaped
 }
 
 fn rms(samples: &[f32]) -> f32 {

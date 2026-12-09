@@ -67,7 +67,7 @@
 │ - 仅 GpuPreferred 挡用 DirectML，失败即回退 CPU                  │
 │ - 执行 MeanVC 2 / LLVC 流式推理，复用内部隐状态 Tensor 缓冲区    │
 │ - 切换音色仅替换内存中的 Speaker Embedding (目标 < 50ms)         │
-│ - SOLA 重叠平滑拼接 (160 点窗口, 64 点最大相关性搜索) 消除接缝爆音 │
+│ - MeanVC 2 声码器自带 overlap-add；禁止再叠一层 SOLA（二次加窗会明显颤音） │
 │ - 16kHz -> 48kHz 预分配升采样，写入 RB_INFER_TO_OUT             │
 └───────────────────────────────┬────────────────────────────────┘
                                 │ rtrb (48kHz Mono f32)

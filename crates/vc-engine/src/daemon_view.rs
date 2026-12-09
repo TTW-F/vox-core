@@ -15,7 +15,7 @@ use windows::Win32::System::Threading::{
 use super::{lock, Daemon, STATE_FAULTED, STATE_RECOVERING, STATE_RUNNING, STATE_STARTING};
 use crate::wire::{
     WireCounters, WireDspConfig, WireEndpoint, WireFlow, WireHotkey, WireIsolation, WireMetrics,
-    WireModelKind, WireRouting, WireRunState, WireSnapshot, WireVoice,
+    WireRouting, WireRunState, WireSnapshot,
 };
 
 pub(super) fn state_name(state: u8) -> WireRunState {
@@ -128,7 +128,7 @@ impl Daemon {
                 dsp_passthrough: true,
                 monitor: true,
                 hotkeys: false,
-                voice_import: false,
+                voice_import: self.ai.is_some() && super::voice_store::available(),
                 ai_voice: self.ai.is_some(),
             },
             endpoints: endpoints.iter().map(wire_endpoint).collect(),
@@ -139,21 +139,7 @@ impl Daemon {
             },
             dsp: wire_dsp(self.dsp.load()),
             inference: *lock(&self.inference),
-            voices: if self.ai.is_some() {
-                vec![WireVoice {
-                    schema_version: 1,
-                    voice_id: "builtin-meanvc2".to_string(),
-                    display_name: "内置·清澈".to_string(),
-                    model_kind: WireModelKind::MeanVc2,
-                    embedding_dim: 256,
-                    default_pitch_shift_semitones: 0.0,
-                    hotkey: None,
-                    built_in: true,
-                    reference_seconds: None,
-                }]
-            } else {
-                Vec::new()
-            },
+            voices: self.wire_voices(),
             active_voice_id: lock(&self.active_voice).clone(),
             hotkeys: Vec::<WireHotkey>::new(),
             isolation: WireIsolation {

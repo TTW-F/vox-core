@@ -13,7 +13,7 @@ use vc_inference::{
     VoiceConverter,
 };
 
-use crate::pipeline::{run_ai, AiContext, Sola16k};
+use crate::pipeline::{run_ai, AiContext};
 
 pub(crate) struct AiSpawnArgs {
     pub model: Option<String>,
@@ -71,17 +71,16 @@ pub(crate) fn spawn_ai(
                     return;
                 }
             };
-            let mut sola = Sola16k::new();
             run_ai(AiContext {
                 ai_rx: &mut rx,
                 post_tx: &mut tx,
                 converter: converter.as_mut(),
                 resampler: &mut resampler,
-                sola: &mut sola,
                 stop: &stop,
                 fault: &fault,
                 counters: &counters,
                 infer_chunks: &ai_chunks,
+                bypass: &AtomicBool::new(false),
             });
         })
 }

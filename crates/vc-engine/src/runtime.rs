@@ -223,7 +223,7 @@ impl Runtime {
     ) -> Result<Self, String> {
         let cfg = dsp.load();
         let pipeline = build_pipeline(&cfg).map_err(|error| format!("构建 DSP 链失败：{error}"))?;
-        let want_ai = ai_config.is_some() && !bypass.load(Ordering::Relaxed);
+        let want_ai = ai_config.is_some();
         let ai_converter = if want_ai {
             let config = ai_config
                 .as_ref()
@@ -300,10 +300,11 @@ impl Runtime {
                 render_tx,
                 monitor_tx,
                 pipeline,
-                cfg,
+                Arc::clone(&dsp),
                 Arc::clone(&telemetry),
                 Arc::clone(&stop),
                 converter,
+                Arc::clone(&bypass),
             )?;
             workers = session.workers;
             ai_counters = Some(session.counters);

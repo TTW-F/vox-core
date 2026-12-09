@@ -22,8 +22,11 @@ mod daemon_route;
 mod daemon_run;
 #[path = "daemon_view.rs"]
 mod daemon_view;
+#[path = "daemon_voice.rs"]
+mod daemon_voice;
+#[path = "voice_store.rs"]
+mod voice_store;
 pub use daemon_run::run;
-
 const STATE_STOPPED: u8 = 0;
 const STATE_STARTING: u8 = 1;
 const STATE_RUNNING: u8 = 2;
@@ -32,13 +35,11 @@ const STATE_FAULTED: u8 = 4;
 
 const STALL_TIMEOUT: Duration = Duration::from_secs(2);
 const CPU_SAMPLE_INTERVAL: Duration = Duration::from_secs(1);
-
 #[derive(Debug, Clone)]
 pub struct Fault {
     pub code: String,
     pub message: String,
 }
-
 struct Routing {
     input_id: Option<String>,
     output_id: Option<String>,
@@ -56,6 +57,8 @@ pub struct Daemon {
     dsp: Arc<DspConfigCell>,
     inference: Mutex<WireInferenceConfig>,
     ai: Option<AiConfig>,
+    voices: Mutex<Vec<voice_store::VoiceRecord>>,
+    speaker_override: Mutex<Option<std::path::PathBuf>>,
     active_voice: Mutex<Option<String>>,
     bypass: Arc<AtomicBool>,
     runtime: Mutex<Option<Runtime>>,
@@ -96,6 +99,8 @@ impl Daemon {
             dsp: Arc::new(DspConfigCell::new(DspConfig::default())),
             inference: Mutex::new(inference),
             ai,
+            voices: Mutex::new(voice_store::load()),
+            speaker_override: Mutex::new(None),
             active_voice: Mutex::new(active_voice),
             bypass: Arc::new(AtomicBool::new(false)),
             runtime: Mutex::new(None),
@@ -235,7 +240,12 @@ impl Daemon {
             return Err(error);
         }
         let ai = if lock(&self.inference).model == crate::wire::WireModelKind::MeanVc2 {
-            self.ai.clone()
+            self.ai.clone().map(|mut config| {
+                if let Some(speaker) = lock(&self.speaker_override).clone() {
+                    config.speaker = speaker;
+                }
+                config
+            })
         } else {
             None
         };
@@ -378,9 +388,6 @@ impl Daemon {
             }
             WireRequest::UpdateDspConfig { config } => {
                 self.update_dsp(config);
-                if self.ai.is_some() {
-                    self.restart_runtime();
-                }
                 Ok(WireOk::new(self.snapshot()))
             }
             WireRequest::UpdateInferenceConfig { config } => {
@@ -395,21 +402,11 @@ impl Daemon {
                 Ok(WireOk::new(self.snapshot()))
             }
             WireRequest::SelectVoice { voice_id } => {
-                if voice_id == "builtin-meanvc2" && self.ai.is_some() {
-                    *lock(&self.active_voice) = Some(voice_id);
-                    Ok(WireOk::new(self.snapshot()))
-                } else {
-                    Err(WireErr::new(
-                        "VOICE_NOT_LOADED",
-                        format!("音色 {voice_id} 未加载：音色资产管线尚未接入"),
-                    ))
-                }
+                self.select_voice(&voice_id)?;
+                Ok(WireOk::new(self.snapshot()))
             }
             WireRequest::SetBypass { enabled } => {
                 self.set_bypass(enabled);
-                if self.ai.is_some() {
-                    self.restart_runtime();
-                }
                 Ok(WireOk::new(self.snapshot()))
             }
             WireRequest::SetHotkeys { .. } => Err(WireErr::new(
@@ -420,15 +417,24 @@ impl Daemon {
                 self.request_shutdown();
                 Ok(WireOk::new(self.snapshot()))
             }
-            WireRequest::ImportVoice { .. } => Err(WireErr::new(
-                "VOICE_IMPORT_NOT_IMPLEMENTED",
-                "参考音频特征提取尚未接入（Wave 2-C）",
-            )),
-            WireRequest::RenameVoice { .. } => {
-                Err(WireErr::new("VOICE_NOT_LOADED", "没有可重命名的已加载音色"))
+            WireRequest::ImportVoice {
+                display_name,
+                source_path,
+                ..
+            } => {
+                self.import_voice(&display_name, &source_path)?;
+                Ok(WireOk::new(self.snapshot()))
             }
-            WireRequest::DeleteVoice { .. } => {
-                Err(WireErr::new("VOICE_NOT_LOADED", "没有可删除的已加载音色"))
+            WireRequest::RenameVoice {
+                voice_id,
+                display_name,
+            } => {
+                self.rename_voice(&voice_id, &display_name)?;
+                Ok(WireOk::new(self.snapshot()))
+            }
+            WireRequest::DeleteVoice { voice_id } => {
+                self.delete_voice(&voice_id)?;
+                Ok(WireOk::new(self.snapshot()))
             }
             WireRequest::UpdateVoiceTuning { .. } => {
                 Err(WireErr::new("VOICE_NOT_LOADED", "没有可调音的已加载音色"))
